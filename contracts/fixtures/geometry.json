@@ -1,0 +1,156 @@
+{
+  "description": "Synthetic analytic fixtures, not nuScenes labels",
+  "ego_translation": {
+    "source_global_from_ego": {
+      "translation": [
+        0,
+        0,
+        0
+      ],
+      "rotation_wxyz": [
+        1,
+        0,
+        0,
+        0
+      ]
+    },
+    "target_global_from_ego": {
+      "translation": [
+        5,
+        0,
+        0
+      ],
+      "rotation_wxyz": [
+        1,
+        0,
+        0,
+        0
+      ]
+    },
+    "ego_from_lidar": {
+      "translation": [
+        0,
+        0,
+        0
+      ],
+      "rotation_wxyz": [
+        1,
+        0,
+        0,
+        0
+      ]
+    },
+    "source_center": [
+      20,
+      0,
+      0
+    ],
+    "expected_target_center": [
+      15,
+      0,
+      0
+    ]
+  },
+  "projection": {
+    "global_points": [
+      [
+        1,
+        2,
+        10
+      ],
+      [
+        0,
+        0,
+        -1
+      ]
+    ],
+    "intrinsics": [
+      [
+        100,
+        0,
+        320
+      ],
+      [
+        0,
+        100,
+        240
+      ],
+      [
+        0,
+        0,
+        1
+      ]
+    ],
+    "expected_pixel": [
+      330,
+      260
+    ],
+    "expected_valid": [
+      true,
+      false
+    ]
+  },
+  "segments": [
+    {
+      "anchors": [
+        0
+      ],
+      "interpolated": [],
+      "extrapolated": []
+    },
+    {
+      "anchors": [
+        0,
+        4
+      ],
+      "interpolated": [
+        1,
+        2,
+        3
+      ],
+      "extrapolated": [
+        5,
+        6,
+        7,
+        8
+      ]
+    },
+    {
+      "anchors": [
+        0,
+        4,
+        7
+      ],
+      "interpolated": [
+        1,
+        2,
+        3,
+        5,
+        6
+      ],
+      "extrapolated": [
+        8,
+        9,
+        10
+      ]
+    },
+    {
+      "anchors": [
+        0,
+        4,
+        7,
+        8
+      ],
+      "interpolated": [
+        1,
+        2,
+        3,
+        5,
+        6
+      ],
+      "extrapolated": [
+        9
+      ]
+    }
+  ]
+}

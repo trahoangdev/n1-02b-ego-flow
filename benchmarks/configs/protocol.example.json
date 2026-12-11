@@ -1,0 +1,21 @@
+{
+  "status": "draft-not-for-benchmark",
+  "dataset_version": "v1.0-mini",
+  "cvat_version": null,
+  "egoflow_commit": null,
+  "scene_tokens": [],
+  "annotator_count": null,
+  "task_count": null,
+  "quality_thresholds": {
+    "iou_3d_min": null,
+    "bev_iou_min": null,
+    "center_error_m_max": null,
+    "yaw_error_rad_max": null,
+    "completeness_min": null
+  },
+  "id_matching_policy": null,
+  "qc_threshold_policy": null,
+  "counterbalance_seed": null,
+  "feature_parity_verified": false,
+  "acceptance_verified": false
+}

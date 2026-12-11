@@ -1,0 +1,16 @@
+from typing import Protocol
+from pathlib import Path
+
+from app.schemas.dataset import Scene, FrameSummary, FrameDetail
+
+
+class DatasetError(Exception):
+    """Invalid, missing, or inconsistent dataset metadata."""
+
+
+class Dataset(Protocol):
+    def scenes(self) -> list[Scene]: ...
+    def frames(self, scene_id: str) -> list[FrameSummary]: ...
+    def frame(self, frame_id: str) -> FrameDetail: ...
+    def pointcloud(self, frame_id: str) -> bytes: ...
+    def camera_image(self, frame_id: str, channel: str) -> Path: ...
