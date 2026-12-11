@@ -45,6 +45,6 @@ Metadata import uses separate authorized role; adapt grants if T02/T07 needs add
 
 ## 4. Troubleshooting
 
-Connection failed: confirm exact Connect string, password encoding, network IPv4/IPv6, correct session pooler username, port and TLS. Migration failed at alembic_version: bootstrap private schema and owner first. No app records after migrate: loader/import and repository writes are not implemented; demo reads files, not DB. DB readiness is not the health route. Team must assign migration owner and separate workspaces for annotators.
+Connection failed: confirm exact Connect string, password encoding, network IPv4/IPv6, correct session pooler username, port and TLS. Migration failed at alembic_version: bootstrap private schema and owner first. To seed scene/frame/camera records after migration, use the authorized import role and the [metadata import command](camera-validation.md#chép-metadata-vào-postgresql). The dataset API continues to read files. DB readiness is not the health route. Team must assign migration owner and separate workspaces for annotators.
 
 Reference: [Supabase connection docs](https://supabase.com/docs/guides/database/connecting-to-postgres), [pooling limits](https://supabase.com/docs/guides/database/connecting-to-postgres/pooling-and-limits).
