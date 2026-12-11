@@ -30,7 +30,7 @@ The connection check only SELECT 1, no writes. Offline SQL mode requires URL but
 
 ## 3. Runtime least privilege (administrator task)
 
-Create a dedicated LOGIN role for backend with strong secret and only CONNECT/USAGE, SELECT on dataset metadata and minimal INSERT/UPDATE/DELETE for annotation/workspace/QC/events. Grant after migration; no superuser/bypass RLS/DDL needed. Example (replace `egoflow_app` with actual provisioned role; run as migration owner):
+Create a dedicated LOGIN role for backend with strong secret and only CONNECT/USAGE, SELECT on dataset metadata and minimal INSERT/UPDATE/DELETE for annotation/workspace/QC/events. Grant after migration; no superuser/bypass RLS/DDL needed. `scripts/grant_roles.sql` provides an idempotent post-migration script that revokes `PUBLIC`/`anon`/`authenticated` privileges on `egoflow` and applies these grants whenever `egoflow_app` or `egoflow_metadata_import` exist (example; run as migration owner):
 
 ```sql
 GRANT USAGE ON SCHEMA egoflow TO egoflow_app;
@@ -47,6 +47,13 @@ Metadata import uses a separate provisioned LOGIN role. Grant it access as the m
 GRANT USAGE ON SCHEMA egoflow TO egoflow_metadata_import;
 GRANT SELECT, INSERT ON egoflow.scenes, egoflow.frames, egoflow.camera_samples
     TO egoflow_metadata_import;
+```
+
+To verify schema readiness, constraints, savepoint/transaction rollback, and least-privilege grants against a disposable or dev database without leaving test rows behind:
+
+```bash
+cd backend
+EGOFLOW_TEST_DATABASE_URL="<connection-string>" uv run pytest -q tests/integration/test_database_foundation.py
 ```
 
 Keep privileges explicit per role. Revisit grants on every new migration. Runtime direct DB connection does not automatically carry user Auth JWT; if adding Supabase Auth, verify token server-side and enforce workspace membership on every request. Starter annotation routes fail closed; local read-only dataset API has no auth, do not public deploy. Auth/Storage/Realtime/Edge Functions not required for MVP. Rotating credentials: update secret environment, restart pool, verify connectivity; never log URL or query sensitive params.
