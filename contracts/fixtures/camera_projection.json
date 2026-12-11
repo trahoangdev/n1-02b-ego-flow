@@ -1,0 +1,133 @@
+{
+  "description": "Synthetic camera geometry shared by Python and TypeScript. Coordinates use global LWH and wxyz.",
+  "pixel_tolerance": 0.000001,
+  "near_m": 0.1,
+  "width": 640,
+  "height": 480,
+  "intrinsics": [
+    [
+      100,
+      0,
+      320
+    ],
+    [
+      0,
+      100,
+      240
+    ],
+    [
+      0,
+      0,
+      1
+    ]
+  ],
+  "ego_from_camera": {
+    "translation": [
+      1,
+      0,
+      0
+    ],
+    "rotation_wxyz": [
+      0.7071067811865476,
+      0,
+      0,
+      0.7071067811865476
+    ]
+  },
+  "global_from_ego": {
+    "translation": [
+      10,
+      0,
+      0
+    ],
+    "rotation_wxyz": [
+      0.7071067811865476,
+      0,
+      0,
+      0.7071067811865476
+    ]
+  },
+  "cases": [
+    {
+      "name": "known_pixel_and_camera_pose",
+      "camera_center": [
+        0,
+        1,
+        10
+      ],
+      "size_lwh": [
+        4,
+        2,
+        2
+      ],
+      "edge_count": 12,
+      "first_edge": [
+        [
+          297.77777777777777,
+          240
+        ],
+        [
+          342.22222222222223,
+          240
+        ]
+      ]
+    },
+    {
+      "name": "behind",
+      "camera_center": [
+        0,
+        0,
+        -10
+      ],
+      "size_lwh": [
+        4,
+        2,
+        2
+      ],
+      "edge_count": 0
+    },
+    {
+      "name": "outside",
+      "camera_center": [
+        100,
+        0,
+        10
+      ],
+      "size_lwh": [
+        4,
+        2,
+        2
+      ],
+      "edge_count": 0
+    },
+    {
+      "name": "near_and_image_boundary",
+      "camera_center": [
+        0,
+        0,
+        0.2
+      ],
+      "size_lwh": [
+        2,
+        2,
+        2
+      ],
+      "edge_count": 8,
+      "requires_boundary": true
+    },
+    {
+      "name": "right_boundary",
+      "camera_center": [
+        31,
+        0,
+        10
+      ],
+      "size_lwh": [
+        4,
+        2,
+        2
+      ],
+      "requires_boundary": true
+    }
+  ]
+}
