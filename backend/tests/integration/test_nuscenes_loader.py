@@ -41,9 +41,14 @@ def test_metadata_reader_without_reference_labels(dataset):
     (dataset.root/'front.jpg').unlink()
     camera = next(c for c in dataset.frame('f0').cameras if c.channel == 'CAM_FRONT')
     assert not camera.available and camera.image_url is None and camera.warning == 'Missing image file'
+    manifest, warnings = scene_manifest(dataset, "Fixture")
+    assert [row["sample_data_id"] for row in manifest[2]] == ["c0"]
+    assert (0, "CAM_FRONT", "Missing image file") in warnings
     dataset.poses['ego-c']['timestamp'] = 1000
     camera = next(c for c in dataset.frame('f0').cameras if c.channel == 'CAM_FRONT')
     assert not camera.available and camera.global_from_ego is None
+    manifest, _ = scene_manifest(dataset, "Fixture")
+    assert not manifest[2]
 
 
 def test_sensor_only_import_rows(dataset):

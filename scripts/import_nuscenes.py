@@ -1,6 +1,13 @@
 """Validate or explicitly import one nuScenes scene into a migrated EgoFlow database."""
 import argparse
 import json
+import sys
+from pathlib import Path
+
+from sqlalchemy.exc import SQLAlchemyError
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "backend"))
 
 from app.config import get_settings
 from app.infrastructure.database.connection import get_engine
@@ -10,7 +17,6 @@ from app.infrastructure.repositories.dataset_metadata import (
     import_scene_metadata,
     scene_manifest,
 )
-from sqlalchemy.exc import SQLAlchemyError
 
 
 def main():

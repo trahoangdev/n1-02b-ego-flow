@@ -74,6 +74,7 @@ function OverlayCanvas({ width, height, overlays, selectedTrackId, onSelectTrack
 
   function hit(event: MouseEvent<HTMLCanvasElement>) {
     const rect = event.currentTarget.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return;
     const pixel: Pixel = [
       (event.clientX - rect.left) * width / rect.width,
       (event.clientY - rect.top) * height / rect.height,
@@ -104,6 +105,7 @@ function CameraView({ camera, lidarTimestamp, cuboids, selectedTrackId, onSelect
   const [imageState, setImageState] = useState<'loading' | 'loaded' | 'error' | 'dimensions'>('loading');
   const [zoom, setZoom] = useState(1);
   const drag = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
+  const didPan = useRef(false);
   const delta = camera.timestamp_us === null ? null : (camera.timestamp_us - lidarTimestamp) / 1000;
   const calibrated = hasCameraCalibration(camera);
   const overlays = useMemo(() => {
@@ -113,13 +115,16 @@ function CameraView({ camera, lidarTimestamp, cuboids, selectedTrackId, onSelect
     })).filter((item) => item.segments.length > 0);
   }, [camera, calibrated, cuboids, imageState, showOverlay]);
   function startPan(e: PointerEvent<HTMLDivElement>) {
-    if (!expanded || zoom === 1 || e.button !== 0 || !e.isPrimary) return;
+    if (e.button !== 0 || !e.isPrimary) return;
+    didPan.current = false;
+    if (!expanded || zoom <= 1) return;
     drag.current = { x: e.clientX, y: e.clientY, left: e.currentTarget.scrollLeft, top: e.currentTarget.scrollTop };
   }
   function pan(e: PointerEvent<HTMLDivElement>) {
     if (!drag.current || !e.isPrimary || !(e.buttons & 1)) return;
     const { x, y, left, top } = drag.current;
     if (Math.hypot(e.clientX - x, e.clientY - y) < 4 && !e.currentTarget.hasPointerCapture(e.pointerId)) return;
+    didPan.current = true;
     e.currentTarget.setPointerCapture(e.pointerId);
     e.currentTarget.scrollLeft = left + x - e.clientX;
     e.currentTarget.scrollTop = top + y - e.clientY;
@@ -145,6 +150,7 @@ function CameraView({ camera, lidarTimestamp, cuboids, selectedTrackId, onSelect
       tabIndex={expanded && zoom > 1 ? 0 : undefined}
       aria-label={expanded && zoom > 1 ? 'Camera image. Drag or scroll to pan.' : undefined}
       onPointerDown={startPan} onPointerMove={pan} onPointerUp={() => { drag.current = null; }}
+      onClickCapture={(event) => { if (didPan.current) event.stopPropagation(); }}
       onPointerCancel={() => { drag.current = null; }}>
       <div className="camera-image" style={{ width: `${expanded ? zoom * 100 : 100}%` }}>
         <img src={resourceUrl(camera.image_url!)} alt={camera.channel} draggable={false}

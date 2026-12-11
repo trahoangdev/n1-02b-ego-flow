@@ -26,6 +26,7 @@ def scene_manifest(dataset: NuScenesDataset, scene_key: str):
         for camera in frame.cameras:
             if camera.warning:
                 missing_cameras.append((frame.frame_index, camera.channel, camera.warning))
+            # Metadata survives a missing local JPEG. Asset availability is checked at read time.
             if camera.sample_data_id is None:
                 continue
             camera_rows.append(dict(
