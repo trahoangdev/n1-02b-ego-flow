@@ -4,9 +4,13 @@ import { PerspectiveView } from '../features/viewer/PerspectiveView';
 import { CameraPanel } from '../features/camera/CameraPanel';
 import { FrameNavigator } from '../features/timeline/FrameNavigator';
 import { useWorkspaceStore } from '../stores/workspace.store';
+import type { Annotation, Preview } from '../shared/types/annotation';
+import type { CameraDraft } from '../features/camera/CameraPanel';
 
-export function AnnotationPage() {
-  const { sceneId, frameIndex, selectScene, goToFrame } = useWorkspaceStore();
+export function AnnotationPage({ cuboids, draft }: {
+  cuboids?: readonly (Annotation | Preview)[]; draft?: CameraDraft | null;
+}) {
+  const { sceneId, frameIndex, selectScene, goToFrame, selectedTrackId, selectTrack } = useWorkspaceStore();
   const health = useHealth();
   const scenes = useScenes();
   useEffect(() => {
@@ -26,7 +30,7 @@ export function AnnotationPage() {
       </select></label>
       <span className="tag">{health.data ? `API online · ${health.data.dataset_mode}` : 'API not connected'}</span>
     </header>
-    <aside className="notice">Read-only dataset browser. Annotation, persistence, projection and QC are not implemented yet. Synthetic demo is not benchmark data.</aside>
+    <aside className="notice">Read-only dataset browser. Camera overlays use shared frame cuboids when supplied by the annotation workspace.</aside>
     {error && <div role="alert" className="error">{error.message}. Check backend and dataset configuration.</div>}
     <main className="workspace-grid">
       <div className="main-column">
@@ -35,7 +39,9 @@ export function AnnotationPage() {
           <div className="meta">{frame.data ? `${frame.data.id} · ${frame.data.timestamp_us} µs · ${points.data ? points.data.byteLength / 16 : 0} points` : 'No frame loaded'}</div>
         </section>
         <section className="ortho-grid">{['Top / BEV', 'Front', 'Side'].map((name) => <div className="panel" key={name}><h2>{name}</h2><div className="empty">T03 · Orthographic editor pending</div></div>)}</section>
-        {frame.data && <CameraPanel cameras={frame.data.cameras} frameId={frame.data.id} lidarTimestamp={frame.data.timestamp_us} />}
+        {frame.data && <CameraPanel cameras={frame.data.cameras} frameId={frame.data.id}
+          lidarTimestamp={frame.data.timestamp_us} cuboids={cuboids} draft={draft}
+          selectedTrackId={selectedTrackId} onSelectTrack={selectTrack} />}
       </div>
       <aside className="sidebar">
         <section className="panel"><h2>Track manager</h2><p className="empty">T02 / T03 · Persistent track list pending</p></section>

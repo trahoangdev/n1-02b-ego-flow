@@ -26,4 +26,6 @@ This is a repository foundation, not the completed EgoFlow MVP. No real Supabase
 
 ## Next work
 
+Xem [bàn giao Dataset và Camera Projection](camera-validation.md) để theo dõi kết quả riêng của T01a, T01b và T04Pa–c trên nhánh triển khai.
+
 See `backlog.md`: FND-01/02/03, then T01/T02. Review the source proposal, schema, data contract and design assumptions with the group. Full MVP requires actual cuboid editor, orthographic views, all-track Preview, persistence, propagation delta, 6-camera overlay including clipping, QC, export, logging, real dataset integration and CVAT benchmark parity. Do not enable public deployment until auth/ACL and security reviewed.
