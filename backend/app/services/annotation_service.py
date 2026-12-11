@@ -1,26 +1,25 @@
 """Application service: all-track frame view plus bounded T05 propagation.
 
-Writes are intentionally behind an ``AnnotationStore``.  T02 owns the
+Writes and reads are intentionally behind an ``AnnotationStore``.  T02 owns the
 transactional PostgreSQL adapter; tests and the isolated operator fixture use
-``InMemoryAnnotationStore``.  When no store is configured the write routes stay
-fail-closed and the read route keeps the read-only Preview behaviour.
+``InMemoryAnnotationStore``.  When no store is configured every annotation
+route stays fail-closed (501) instead of returning demo Preview data.
 """
 from __future__ import annotations
 
 from functools import lru_cache
-from uuid import NAMESPACE_URL, UUID, uuid5
+from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 import numpy as np
 
 from app.domain.entities.cuboid import Cuboid
 from app.domain.geometry.transforms import transform_matrix
 from app.domain.propagation.engine import Label, TrackState, frame_refs, recompute_track
-from app.domain.propagation.preview import is_eligible, latest_keyframe_index, preview_cuboid
+from app.domain.propagation.preview import is_eligible, latest_keyframe_index
 from app.infrastructure.repositories.base import AnnotationStore
 from app.schemas.annotation import Cuboid as SchemaCuboid
 from app.schemas.annotation import FrameAnnotation, Preview, PropagationChange, PropagationResult
-from app.services.errors import ConflictError, NotFoundError
-from app.services.preview_service import PreviewService
+from app.services.errors import ConflictError, NotFoundError, PendingError
 
 
 @lru_cache
@@ -34,8 +33,12 @@ def _schema_cuboid(cuboid: Cuboid) -> SchemaCuboid:
                         orientation_wxyz=cuboid.orientation_wxyz)
 
 
-def _label_id(track_id: str, frame_id: str) -> UUID:
-    return uuid5(NAMESPACE_URL, f"egoflow:annotation:{track_id}:{frame_id}")
+def _label_id(track_id: str, label: Label) -> UUID:
+    # Seeded fixtures may omit label_id; fall back to the deterministic id so
+    # existing rows keep a stable identity until the store assigns one.
+    if label.label_id:
+        return UUID(label.label_id)
+    return uuid5(NAMESPACE_URL, f"egoflow:annotation:{track_id}:{label.frame_id}")
 
 
 def _same_cuboid(left: Cuboid, right: Cuboid) -> bool:
@@ -62,9 +65,8 @@ class AnnotationService:
     # ---------------------------------------------------------------- reads
     def frame_annotations(self, workspace_id: UUID, frame_id: str):
         if self.store is None:
-            return PreviewService(self.dataset).frame_annotations(workspace_id, frame_id)
+            raise PendingError("T02/T04")
         frame = self.dataset.frame(frame_id)
-        target_g2l = _pose(frame, "global_from_ego") @ _pose(frame, "ego_from_lidar")
         tracks = self.store.tracks_for_scene(str(workspace_id), frame.scene_id)
         result = []
         for track in tracks:
@@ -84,7 +86,7 @@ class AnnotationService:
                 track_id=UUID(track.track_id),
                 target_frame_id=frame.id,
                 source_frame_id=source.frame_id,
-                cuboid=_schema_cuboid(preview_cuboid(source.cuboid, target_g2l)),
+                cuboid=_schema_cuboid(source.cuboid),
             ))
         return result
 
@@ -109,10 +111,15 @@ class AnnotationService:
         existing = track.keyframes.get(index)
         changed_keyframe = existing is None or not _same_cuboid(existing.cuboid, cuboid)
         if existing is None:
-            anchor = Label(index, frame.id, frame.timestamp_us, cuboid, "keyframe")
+            generated = track.generated.get(index)
+            anchor = Label(index, frame.id, frame.timestamp_us, cuboid, "keyframe",
+                           revision=(generated.revision + 1 if generated else 1),
+                           label_id=(generated.label_id if generated and generated.label_id
+                                     else str(uuid4())))
         elif changed_keyframe:
             anchor = Label(index, frame.id, frame.timestamp_us, cuboid, "keyframe",
-                           revision=existing.revision + 1, review_status="pending")
+                           revision=existing.revision + 1, review_status="pending",
+                           label_id=existing.label_id or str(uuid4()))
         else:
             anchor = existing
 
@@ -242,7 +249,7 @@ class AnnotationService:
     @staticmethod
     def _frame_annotation(track: TrackState, label: Label) -> FrameAnnotation:
         return FrameAnnotation(
-            id=_label_id(track.track_id, label.frame_id),
+            id=_label_id(track.track_id, label),
             track_id=UUID(track.track_id), frame_id=label.frame_id, source=label.source,
             cuboid=_schema_cuboid(label.cuboid), review_status=label.review_status,
             revision=label.revision,

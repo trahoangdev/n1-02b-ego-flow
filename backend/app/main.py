@@ -5,7 +5,7 @@ from fastapi.responses import JSONResponse
 from app.api.v1.router import router
 from app.config import get_settings
 from app.infrastructure.datasets.base import DatasetError
-from app.services.errors import ConflictError, NotFoundError
+from app.services.errors import ConflictError, NotFoundError, PendingError
 
 
 def create_app() -> FastAPI:
@@ -20,6 +20,10 @@ def create_app() -> FastAPI:
     async def not_found(request: Request, exc: NotFoundError):
         return JSONResponse(status_code=404, content={"detail": {"code": "NOT_FOUND",
                                                                "message": str(exc)}})
+
+    @app.exception_handler(PendingError)
+    async def pending(request: Request, exc: PendingError):
+        return JSONResponse(status_code=501, content={"detail": {"code": "NOT_IMPLEMENTED", "task": exc.task}})
 
     @app.exception_handler(ConflictError)
     async def conflict(request: Request, exc: ConflictError):

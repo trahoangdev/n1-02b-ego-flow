@@ -10,6 +10,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
+from uuid import uuid4
+
 import numpy as np
 
 from app.domain.entities.cuboid import Cuboid
@@ -28,6 +30,7 @@ class Label:
     source: str
     revision: int = 1
     review_status: str = "pending"
+    label_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -118,6 +121,8 @@ def recompute_track(track: TrackState, frames: Mapping[int, tuple[str, int]],
                 index, wanted.frame_id, wanted.timestamp_us, wanted.cuboid,
                 wanted.source, revision=(existing.revision + 1 if existing else 1),
                 review_status="pending",
+                label_id=(existing.label_id if existing and existing.label_id
+                          else str(uuid4())),
             )
             changed.append(index)
 

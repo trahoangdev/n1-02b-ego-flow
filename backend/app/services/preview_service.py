@@ -4,14 +4,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from uuid import UUID
 
-import numpy as np
-
 from app.domain.entities.cuboid import Cuboid
-from app.domain.geometry.transforms import global_from_lidar, transform_matrix
-from app.domain.propagation.preview import is_eligible, latest_keyframe_index, preview_cuboid
+from app.domain.propagation.preview import is_eligible, latest_keyframe_index
 from app.schemas.annotation import Cuboid as SchemaCuboid
 from app.schemas.annotation import FrameAnnotation, Preview
-from app.schemas.dataset import FrameDetail, FrameSummary
+from app.schemas.dataset import FrameSummary
 
 
 @dataclass(frozen=True)
@@ -39,14 +36,6 @@ def _frame_by_index(frames: list[FrameSummary], index: int) -> FrameSummary:
     raise KeyError(index)
 
 
-def _pose_matrix(pose) -> np.ndarray:
-    return transform_matrix(tuple(pose.translation), tuple(pose.rotation_wxyz))
-
-
-def _global_from_lidar(frame: FrameDetail) -> np.ndarray:
-    return global_from_lidar(_pose_matrix(frame.global_from_ego), _pose_matrix(frame.ego_from_lidar))
-
-
 def _schema_cuboid(cuboid: Cuboid) -> SchemaCuboid:
     return SchemaCuboid(center=cuboid.center, size_lwh=cuboid.size_lwh,
                         orientation_wxyz=cuboid.orientation_wxyz)
@@ -63,7 +52,6 @@ class PreviewService:
     def frame_annotations(self, workspace_id, frame_id: str):
         frame = self.dataset.frame(frame_id)
         frames = self.dataset.frames(frame.scene_id)
-        target_g2l = _global_from_lidar(frame)
         result = []
         for track in _DEMO_TRACKS:
             if not is_eligible(track.start_frame, track.end_frame, frame.frame_index):
@@ -85,11 +73,10 @@ class PreviewService:
                 continue
             source_frame = _frame_by_index(frames, source_index)
             anchor = _keyframe_cuboid(track)
-            lidar_cuboid = preview_cuboid(anchor, target_g2l)
             result.append(Preview(
                 track_id=UUID(track.track_id),
                 target_frame_id=frame.id,
                 source_frame_id=source_frame.id,
-                cuboid=_schema_cuboid(lidar_cuboid),
+                cuboid=_schema_cuboid(anchor),
             ))
         return result
