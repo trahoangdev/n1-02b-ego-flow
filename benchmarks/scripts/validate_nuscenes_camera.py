@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 from app.domain.entities.cuboid import Cuboid
 from app.domain.geometry.projection import (
+    EDGES,
     camera_from_global,
     cuboid_corners,
     project_cuboid,
@@ -19,6 +20,8 @@ from nuscenes.nuscenes import NuScenes
 from nuscenes.utils.data_classes import LidarPointCloud
 from nuscenes.utils.geometry_utils import BoxVisibility, view_points
 from PIL import Image, ImageDraw
+from shapely.geometry import LineString, Point
+from shapely.geometry import box as image_rectangle
 
 PIXEL_TOLERANCE = 0.0001
 NEAR_M = 0.001
@@ -30,7 +33,34 @@ def matrix(pose):
     return transform_matrix(pose.translation, pose.rotation_wxyz)
 
 
-def validate_frame(dataset, devkit, frame, output):
+def devkit_edge_reference(corners, intrinsics, width, height):
+    """Clip devkit-transformed corners using GEOS for the image rectangle."""
+    bounds = image_rectangle(0, 0, width - 1, height - 1)
+    visible = []
+    for i, j in EDGES:
+        a, b = corners[:, i], corners[:, j]
+        if max(a[2], b[2]) < NEAR_M:
+            continue
+        if min(a[2], b[2]) < NEAR_M:
+            cut = a + (b - a) * ((NEAR_M - a[2]) / (b[2] - a[2]))
+            cut[2] = NEAR_M
+            a, b = (cut, b) if a[2] < NEAR_M else (a, cut)
+        pixels = view_points(np.stack((a, b), axis=1), intrinsics, normalize=True)[:2].T
+        edge = Point(pixels[0]) if np.array_equal(pixels[0], pixels[1]) else LineString(pixels)
+        intersection = bounds.intersection(edge)
+        if intersection.is_empty:
+            continue
+        if intersection.geom_type == "Point":
+            visible.append([list(intersection.coords[0])] * 2)
+            continue
+        clipped = np.asarray(intersection.coords)
+        if np.dot(clipped[1] - clipped[0], pixels[1] - pixels[0]) < 0:
+            clipped = clipped[::-1]
+        visible.append(clipped.tolist())
+    return visible
+
+
+def validate_frame(dataset, devkit, frame, output, client_cases):
     source = devkit.get("sample", frame.id)["data"]
     assert frame.lidar_sample_data_id == source["LIDAR_TOP"]
     lidar = dataset.asset_path(frame.id, "LIDAR_TOP")
@@ -46,6 +76,9 @@ def validate_frame(dataset, devkit, frame, output):
         ego = devkit.get("ego_pose", record["ego_pose_token"])
         assert tuple(ego["translation"]) == camera.global_from_ego.translation
         assert tuple(ego["rotation"]) == camera.global_from_ego.rotation_wxyz
+        extrinsic = devkit.get("calibrated_sensor", record["calibrated_sensor_token"])
+        assert tuple(extrinsic["translation"]) == camera.ego_from_camera.translation
+        assert tuple(extrinsic["rotation"]) == camera.ego_from_camera.rotation_wxyz
         path, boxes, k = devkit.get_sample_data(camera.sample_data_id, box_vis_level=BoxVisibility.NONE)
         np.testing.assert_array_equal(camera.intrinsics, k)
         view = camera_from_global(matrix(camera.global_from_ego), matrix(camera.ego_from_camera))
@@ -55,6 +88,7 @@ def validate_frame(dataset, devkit, frame, output):
             assert image.size == (camera.width, camera.height)
             image = image.convert("RGB")
         draw = ImageDraw.Draw(image)
+        entries = []
         for reference in boxes:
             canonical = devkit.get_box(reference.token)
             w, length, h = canonical.wlh
@@ -67,6 +101,16 @@ def validate_frame(dataset, devkit, frame, output):
                 expected = view_points(devkit_cam[:, positive], k, normalize=True)[:2].T
                 errors.extend(np.linalg.norm(pixels[valid] - expected, axis=1))
             segments = project_cuboid(box, view, k, camera.width, camera.height, NEAR_M)
+            expected_edges = devkit_edge_reference(devkit_cam, k, camera.width, camera.height)
+            assert len(segments) == len(expected_edges), (frame.frame_index, camera.channel)
+            np.testing.assert_allclose(segments, expected_edges, atol=PIXEL_TOLERANCE, rtol=0)
+            entries.append({
+                "cuboid": {
+                    "coordinate_system": "global", "center": box.center, "size_lwh": box.size_lwh,
+                    "orientation_wxyz": box.orientation_wxyz,
+                },
+                "segments": expected_edges,
+            })
             if not segments:
                 continue
             visible_boxes += 1
@@ -90,6 +134,10 @@ def validate_frame(dataset, devkit, frame, output):
             "mean_error_px": float(np.mean(errors)), "max_error_px": max_error,
             "visible_boxes": visible_boxes, "boundary_boxes": boundary_boxes,
         })
+        client_cases.append({
+            "frame_index": frame.frame_index, "frame_id": frame.id,
+            "camera": camera.model_dump(mode="json"), "entries": entries,
+        })
     montage.save(output / f"frame-{frame.frame_index:02d}-offline.png")
     return rows
 
@@ -109,7 +157,11 @@ def main():
         parser.error("Select at least two distinct frame indices within the scene")
     args.output.mkdir(parents=True, exist_ok=True)
     details = [dataset.frame(frames[index].id) for index in args.frames]
-    rows = [row for f in details for row in validate_frame(dataset, devkit, f, args.output)]
+    client_cases = []
+    rows = [row for f in details for row in validate_frame(dataset, devkit, f, args.output, client_cases)]
+    (args.output / "client-projection-cases.json").write_text(json.dumps({
+        "scene": scene.name, "tolerance_px": PIXEL_TOLERANCE, "near_m": NEAR_M, "cases": client_cases,
+    }, allow_nan=False), encoding="utf-8")
     q0, q1 = (details[i].global_from_ego.rotation_wxyz for i in (0, -1))
     rotation = math.degrees(2 * math.acos(min(1.0, abs(float(np.dot(q0, q1))))))
     with (args.output / "pixel-errors.csv").open("w", newline="", encoding="utf-8") as handle:

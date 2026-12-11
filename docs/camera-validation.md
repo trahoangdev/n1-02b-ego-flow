@@ -8,7 +8,7 @@ Kết quả ngày 11/12/2026 trên `v1.0-mini`, scene `scene-0103`.
 | T01b | Alembic trên PostgreSQL 16 tạm. Lượt đầu thêm 1 scene, 40 frame, 240 camera samples. Lượt hai thêm 0 bản ghi. Test từ chối metadata xung đột và rollback transaction fixture. | Đối chiếu môi trường Supabase dev sau FND-02. |
 | T04Pa | Python và TypeScript chạy chung fixture với hai phép xoay, extrinsics lệch, vật thể sau camera, ngoài FOV, cắt near plane và biên ảnh. | Review quy ước với T04a. |
 | T04Pb | Chromium nạp đủ sáu ảnh thật trên F0 và thay cả sáu ảnh khi chuyển sang F1. Playwright kiểm tra click cạnh chọn track, cập nhật shared draft, bật/tắt overlay, frame change, zoom và pan với workspace fixture. | Nối nguồn annotation và draft thực từ T03a/T03b vào `AnnotationPage`. |
-| T04Pc | Đối chiếu devkit ở F0/F39 trên đủ sáu camera. Đo sai số của 1.571 đỉnh có độ sâu qua mặt phẳng gần. Sai số tối đa 0,000002803 px với dung sai đặt trước 0,0001 px. Có 21 lượt cuboid chạm biên ảnh sau khi clip. | CAM-03 qua editor thực và CAM-05 qua QC jump chờ luồng tích hợp T03 và T06b. |
+| T04Pc | Đối chiếu devkit ở F0/F39 trên đủ sáu camera. Sai số tối đa 0,000002803 px trên 1.571 đỉnh tham chiếu. TypeScript khớp 1.832 đầu mút cạnh sau clip với devkit và GEOS, sai số tối đa 1,284 × 10⁻⁹ px. Chromium vẽ cạnh tham chiếu đúng pixel và chọn track trên ảnh thật ở cả hai frame. | CAM-03 qua editor thực và CAM-05 qua QC jump chờ luồng tích hợp T03 và T06b. |
 
 ## Mở dữ liệu thật
 
@@ -42,7 +42,7 @@ uv run --extra dataset python ../benchmarks/scripts/validate_nuscenes_camera.py 
   --output ../benchmarks/reports/camera-local
 ```
 
-Lệnh tạo `pixel-errors.csv` và hai ảnh lưới sáu camera ở F0 và F39. Script dùng cuboid tham chiếu offline để so sánh với devkit, giữ pose vật thể tại frame và đo sai số hình học. Chênh timestamp camera so với LiDAR từ −43,428 ms đến −0,185 ms. Góc quay ego giữa hai frame là 12,052°.
+Lệnh tạo `pixel-errors.csv`, `client-projection-cases.json` và hai ảnh lưới sáu camera ở F0 và F39. Script dùng cuboid tham chiếu offline để so sánh với devkit ở dung sai đặt trước 0,0001 px, giữ pose vật thể tại frame và đo sai số hình học. Chênh timestamp camera so với LiDAR từ −43,428 ms đến −0,185 ms. Góc quay ego giữa hai frame là 12,052°.
 
 | Camera | Số đỉnh F0 + F39 | Sai số tối đa (px) | Lượt cắt biên |
 |---|---:|---:|---:|
@@ -54,3 +54,15 @@ Lệnh tạo `pixel-errors.csv` và hai ảnh lưới sáu camera ở F0 và F39
 | CAM_BACK_RIGHT | 255 | 7,078 × 10⁻⁷ | 4 |
 
 Nguồn đối chiếu phép biến đổi và phép chiếu điểm là [nuScenes devkit](https://github.com/nutonomy/nuscenes-devkit/tree/master/python-sdk/nuscenes).
+
+### Kiểm tra projection TypeScript và canvas
+
+Từ `frontend`, chạy hai lệnh sau với backend nuScenes đang phục vụ dữ liệu thật. Đặt biến này trỏ tới file JSON được sinh khi dùng đường dẫn khác.
+
+```sh
+export EGOFLOW_NUSCENES_PROJECTION_CASES="$PWD/../benchmarks/reports/camera-local/client-projection-cases.json"
+npm test
+npm run test:e2e -- nuscenesCamera.spec.ts
+```
+
+Vitest so khớp 1.832 đầu mút cạnh trên 12 ảnh với devkit và GEOS, gồm 83 đầu mút trên biên ảnh. Có 318 lượt cuboid không sinh cạnh hiển thị. Sai số lớn nhất là 1,284 × 10⁻⁹ px. Playwright kiểm tra cả sáu ảnh đúng frame và lớp canvas có nét tại pixel tham chiếu, rồi bấm cạnh để chọn track. Test lưu ảnh `frame-0-client.png` và `frame-39-client.png`. JSON tham chiếu và ảnh chỉ dùng trong các test offline và nằm trong thư mục reports đã loại khỏi Git.
