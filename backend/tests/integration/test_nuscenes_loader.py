@@ -3,9 +3,10 @@ import os
 
 import numpy as np
 import pytest
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 
 from app.infrastructure.database.connection import postgres_url
+from app.infrastructure.database.models.schema import frames, scenes
 from app.infrastructure.datasets.base import DatasetError
 from app.infrastructure.datasets.nuscenes_loader import NuScenesDataset
 from app.infrastructure.repositories.dataset_metadata import import_scene_metadata, scene_manifest
@@ -67,9 +68,20 @@ def test_import_replay_on_disposable_postgres(dataset):
         with engine.connect() as connection, connection.begin() as tx:
             assert import_scene_metadata(connection, manifest) == {"scenes": 1, "frames": 1, "camera_samples": 1}
             assert import_scene_metadata(connection, manifest) == {"scenes": 0, "frames": 0, "camera_samples": 0}
-            manifest[2][0]["timestamp_us"] += 1
-            with pytest.raises(DatasetError, match="conflicts with dataset"):
-                import_scene_metadata(connection, manifest)
+            # A camera token conflict occurs only after the new scene and frame are inserted.
+            conflicting = (
+                [dict(manifest[0][0], id="scene-conflict")],
+                [dict(manifest[1][0], id="frame-conflict", scene_id="scene-conflict")],
+                [dict(manifest[2][0], frame_id="frame-conflict")],
+            )
+            with (
+                pytest.raises(DatasetError, match="conflicts with dataset in camera_samples"),
+                connection.begin_nested(),
+            ):
+                import_scene_metadata(connection, conflicting)
+            assert connection.scalar(select(scenes.c.id).where(scenes.c.id == "scene-conflict")) is None
+            assert connection.scalar(select(frames.c.id).where(frames.c.id == "frame-conflict")) is None
+            assert import_scene_metadata(connection, manifest) == {"scenes": 0, "frames": 0, "camera_samples": 0}
             tx.rollback()
     finally:
         engine.dispose()

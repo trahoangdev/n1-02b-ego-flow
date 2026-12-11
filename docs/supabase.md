@@ -41,7 +41,15 @@ GRANT SELECT, INSERT, UPDATE ON egoflow.qc_warnings, egoflow.benchmark_runs TO e
 GRANT SELECT, INSERT ON egoflow.benchmark_events TO egoflow_app;
 ```
 
-Metadata import uses separate authorized role; adapt grants if T02/T07 needs additional operations. Do not grant all tables to anon/authenticated. Revisit grants on every new migration. Runtime direct DB connection does not automatically carry user Auth JWT; if adding Supabase Auth, verify token server-side and enforce workspace membership on every request. Starter annotation routes fail closed; local read-only dataset API has no auth, do not public deploy. Auth/Storage/Realtime/Edge Functions not required for MVP. Rotating credentials: update secret environment, restart pool, verify connectivity; never log URL or query sensitive params.
+Metadata import uses a separate provisioned LOGIN role. Grant it access as the migration owner after Alembic finishes, and use that role's connection string as `DATABASE_URL` in the import process.
+
+```sql
+GRANT USAGE ON SCHEMA egoflow TO egoflow_metadata_import;
+GRANT SELECT, INSERT ON egoflow.scenes, egoflow.frames, egoflow.camera_samples
+    TO egoflow_metadata_import;
+```
+
+Keep privileges explicit per role. Revisit grants on every new migration. Runtime direct DB connection does not automatically carry user Auth JWT; if adding Supabase Auth, verify token server-side and enforce workspace membership on every request. Starter annotation routes fail closed; local read-only dataset API has no auth, do not public deploy. Auth/Storage/Realtime/Edge Functions not required for MVP. Rotating credentials: update secret environment, restart pool, verify connectivity; never log URL or query sensitive params.
 
 ## 4. Troubleshooting
 

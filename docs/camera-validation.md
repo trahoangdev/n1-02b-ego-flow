@@ -5,7 +5,7 @@ Kết quả ngày 11/12/2026 trên `v1.0-mini`, scene `scene-0103`.
 | Task | Kết quả đã kiểm tra | Phần chờ tích hợp |
 |---|---|---|
 | T01a | Adapter nạp 40 frame và 240 camera samples. API trả 12 JPEG và LiDAR XYZI ở F0/F39. LiDAR có 34.752 và 34.720 điểm, bằng devkit từng giá trị float32. Fixture kiểm tra ảnh thiếu, pose lệch timestamp và đầu vào sensor-only. | Review adapter và contract. |
-| T01b | Alembic trên PostgreSQL 16 tạm. Lượt đầu thêm 1 scene, 40 frame, 240 camera samples. Lượt hai thêm 0 bản ghi. Test từ chối metadata xung đột và rollback transaction fixture. | Đối chiếu môi trường Supabase dev sau FND-02. |
+| T01b | Alembic trên PostgreSQL 16 tạm. Role import dùng quyền SELECT/INSERT trên ba bảng metadata. Lượt đầu thêm 1 scene, 40 frame, 240 camera samples. Lượt hai thêm 0 bản ghi. Xung đột camera token rollback cả scene và frame vừa thêm. | Đối chiếu môi trường Supabase dev sau FND-02. |
 | T04Pa | Python và TypeScript chạy chung fixture với hai phép xoay, extrinsics lệch, vật thể sau camera, ngoài FOV, cắt near plane và biên ảnh. | Review quy ước với T04a. |
 | T04Pb | Chromium nạp đủ sáu ảnh thật trên F0 và thay cả sáu ảnh khi chuyển sang F1. Playwright kiểm tra click cạnh chọn track, cập nhật shared draft, bật/tắt overlay, frame change, zoom và pan với workspace fixture. | Nối nguồn annotation và draft thực từ T03a/T03b vào `AnnotationPage`. |
 | T04Pc | Đối chiếu devkit ở F0/F39 trên đủ sáu camera. Sai số tối đa 0,000002803 px trên 1.571 đỉnh tham chiếu. TypeScript khớp 1.832 đầu mút cạnh sau clip với devkit và GEOS, sai số tối đa 1,284 × 10⁻⁹ px. Chromium vẽ cạnh tham chiếu đúng pixel và chọn track trên ảnh thật ở cả hai frame. | CAM-03 qua editor thực và CAM-05 qua QC jump chờ luồng tích hợp T03 và T06b. |
@@ -30,7 +30,7 @@ uv run python ../scripts/import_nuscenes.py --scene scene-0103
 uv run python ../scripts/import_nuscenes.py --scene scene-0103 --commit
 ```
 
-Import dùng một transaction và ghi đường dẫn tương đối. Cùng dữ liệu trả 0 bản ghi mới ở lượt sau. Bản ghi cùng ID nhưng khác metadata làm dừng và rollback cả lượt. Đặt `EGOFLOW_TEST_DATABASE_URL` trỏ đến DB thử nghiệm đã migrate để bật test PostgreSQL.
+Import dùng một transaction và ghi đường dẫn tương đối. Cùng dữ liệu trả 0 bản ghi mới ở lượt sau. Bản ghi cùng ID nhưng khác metadata làm dừng và rollback cả lượt. Đặt `EGOFLOW_TEST_DATABASE_URL` trỏ đến role import trong DB thử nghiệm đã migrate để bật test PostgreSQL. Ca xung đột camera token xác minh scene và frame mới biến mất sau rollback.
 
 ## Đối chiếu pixel trên dữ liệu thật
 
