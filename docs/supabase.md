@@ -10,7 +10,7 @@ Create a dedicated development Supabase project (separate from production/shared
 - Session pooler port 5432 for persistent backend on IPv4-only network, as appropriate. Use exact username and host from Connect, never guess pooler host. For migration from IPv4 use session mode if direct unavailable; verify migration compatibility. Avoid transaction mode 6543 in this starter (prepared statements/session semantics).
 - Convert scheme to `postgresql+psycopg://` if needed (connection helper does it). URL-encode password. `sslmode=require` default; for production use certificate verification `verify-full` with correct trusted CA/hostname and test it. Runtime pool size=2, max_overflow=1 per process; review project limits before adding workers.
 
-Copy root `.env.example` to `.env` (ignored). Set `DATABASE_URL` for runtime; `MIGRATION_DATABASE_URL` for migration role if different. Never paste real credentials in README/issue/chat, use VITE_ variables, or put service-role key in frontend. No Supabase SDK needed for SQLAlchemy connection. Keep DATASET_MODE=demo if testing without real data.
+Copy root `.env.example` to `.env` (ignored). Set `DATABASE_URL` for runtime and `MIGRATION_DATABASE_URL` for the separate migration role. Store the importer connection in `METADATA_IMPORT_DATABASE_URL`; use that value as `DATABASE_URL` only in the import process, without changing the application's runtime URL. The importer key is not selected automatically by the application or import script. Never paste real credentials in README/issue/chat, use VITE_ variables, or put service-role key in frontend. No Supabase SDK needed for SQLAlchemy connection. Keep DATASET_MODE=demo if testing without real data.
 
 ## 2. Bootstrap schema and migrate (explicit)
 
