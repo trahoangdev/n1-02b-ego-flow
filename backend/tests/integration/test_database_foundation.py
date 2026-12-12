@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 from sqlalchemy import create_engine, delete, insert, select, text
-from sqlalchemy.exc import IntegrityError, ProgrammingError
+from sqlalchemy.exc import DBAPIError, IntegrityError, ProgrammingError
 
 from app.infrastructure.database.check import inspect_runtime_privileges, inspect_schema_state, readiness_errors
 from app.infrastructure.database.connection import postgres_url
@@ -285,6 +285,14 @@ def test_live_least_privilege_roles_and_grant_script():
                 )
                 if not can_create:
                     pytest.fail("Role DDL tests were requested but the DB role cannot create roles")
+
+                missing_roles = conn.scalar(text(
+                    "SELECT count(*) < 2 FROM pg_roles "
+                    "WHERE rolname IN ('egoflow_app', 'egoflow_metadata_import')"
+                ))
+                if missing_roles:
+                    with pytest.raises(DBAPIError, match="Required role .* is missing"), conn.begin_nested():
+                        conn.exec_driver_sql(grant_sql)
 
                 for role_name in ("egoflow_app", "egoflow_metadata_import"):
                     exists = conn.scalar(
