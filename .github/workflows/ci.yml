@@ -23,6 +23,43 @@ jobs:
           DATABASE_URL: postgresql://example:example@localhost:5432/postgres
       - run: uv run --frozen python ../scripts/export_openapi.py
       - run: git diff --exit-code ../contracts/openapi.json
+  database:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: egoflow_test
+          POSTGRES_PASSWORD: egoflow_test
+          POSTGRES_DB: egoflow_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U egoflow_test -d egoflow_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      # Disposable CI service only; these are not Supabase credentials.
+      DATABASE_URL: postgresql://egoflow_test:egoflow_test@127.0.0.1:5432/egoflow_test?sslmode=disable
+      MIGRATION_DATABASE_URL: ""
+      EGOFLOW_TEST_DATABASE_URL: postgresql://egoflow_test:egoflow_test@127.0.0.1:5432/egoflow_test?sslmode=disable
+      EGOFLOW_TEST_ROLE_DDL_ALLOWED: "1"
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install uv
+      - run: uv sync --frozen --extra dev
+      - name: Bootstrap the disposable schema
+        run: |
+          uv run --frozen python -c "import os; from pathlib import Path; import psycopg; conn = psycopg.connect(os.environ['DATABASE_URL']); conn.execute(Path('../scripts/bootstrap_schema.sql').read_text()); conn.commit(); conn.close()"
+      - run: uv run --frozen alembic upgrade head
+      - run: uv run --frozen python -m app.infrastructure.database.check
+      - name: Verify constraints, rollback, import replay and least privileges
+        run: uv run --frozen --extra dev pytest -q tests/integration/test_database_foundation.py tests/integration/test_nuscenes_loader.py
   frontend:
     runs-on: ubuntu-latest
     defaults:
