@@ -1,4 +1,6 @@
 """Unit and service tests for T06a QC backend (TR-09)."""
+
+from dataclasses import replace
 from uuid import uuid4
 
 import numpy as np
@@ -98,6 +100,55 @@ def test_decode_xyzi_and_status_transitions():
         validate_warning_status_transition("resolved", "acknowledged")
 
 
+def test_scene_mismatch_never_reads_pointcloud(monkeypatch):
+    ds = DemoDataset()
+    monkeypatch.setattr(ds, "pointcloud", lambda _: pytest.fail("wrong scene read"))
+    candidate = AnnotationForQC(
+        uuid4(),
+        uuid4(),
+        "other",
+        "demo-000",
+        "car",
+        "keyframe",
+        1,
+        Cuboid((0, 0, 0), (1, 1, 1), (1, 0, 0, 0)),
+    )
+    with pytest.raises(ValueError, match="different scenes"):
+        qc_service.compute_qc_for_annotations(ds, [candidate])
+
+
+@pytest.mark.parametrize("status", ["acknowledged", "resolved"])
+def test_retry_repairs_duplicate_warnings_without_losing_progress(monkeypatch, status):
+    item = qc_service.ComputedQCItem(uuid4(), uuid4(), "scene", "f0", 3, 0, "empty")
+    kept, duplicate = uuid4(), uuid4()
+    state = {
+        "track_id": item.track_id,
+        "frame_id": "f0",
+        "revision": 3,
+        "scene_id": "scene",
+        "source": "keyframe",
+    }
+    row = {
+        "track_id": item.track_id,
+        "frame_id": "f0",
+        "annotation_id": item.annotation_id,
+        "annotation_revision": 3,
+        "point_count": 0,
+        "reason": "empty",
+    }
+    existing = [dict(row, id=duplicate, status="unread"), dict(row, id=kept, status=status)]
+    changed = []
+    repo = qc_service.qc_repository
+    monkeypatch.setattr(repo, "lock_annotation_states", lambda db, ids: {item.annotation_id: state})
+    monkeypatch.setattr(repo, "lock_active_warnings", lambda db, targets: existing)
+    monkeypatch.setattr(
+        repo, "update_warning_status", lambda db, wid, value: changed.append((wid, value))
+    )
+    [result] = qc_service.persist_computed_qc(None, [item, item])
+    assert (result.id, result.status) == (kept, status)
+    assert changed == [(duplicate, "obsolete")]
+
+
 class _FakeDB:
     def __init__(self):
         self.committed = 0
@@ -143,19 +194,18 @@ def test_qc_service_tr09_lifecycle_rerun_and_for_update(monkeypatch):
         lambda db, aid: annotations_store.get(aid),
     )
 
-    def fake_obsolete_frames(db, tid, fids):
-        count = 0
-        for w in warnings_store.values():
-            if w["track_id"] == tid and w["frame_id"] in fids and w["status"] != "obsolete":
-                w["status"] = "obsolete"
-                count += 1
-        return count
+    def fake_lock_active(db, targets):
+        return [
+            dict(w)
+            for w in warnings_store.values()
+            if (w["track_id"], w["frame_id"]) in targets and w["status"] != "obsolete"
+        ]
 
     def fake_insert(db, rows):
         out = []
         for row in rows:
             wid = uuid4()
-            rec = {"id": wid, **row}
+            rec = {"id": wid, "status": "unread", **row}
             warnings_store[wid] = rec
             out.append(dict(rec))
         return out
@@ -177,8 +227,11 @@ def test_qc_service_tr09_lifecycle_rerun_and_for_update(monkeypatch):
         return dict(warnings_store[wid])
 
     monkeypatch.setattr(
-        qc_service.qc_repository, "obsolete_warnings_for_frames", fake_obsolete_frames
+        qc_service.qc_repository,
+        "lock_annotation_states",
+        lambda db, ids: {i: annotations_store[i] for i in ids if i in annotations_store},
     )
+    monkeypatch.setattr(qc_service.qc_repository, "lock_active_warnings", fake_lock_active)
     monkeypatch.setattr(qc_service.qc_repository, "insert_warnings", fake_insert)
     monkeypatch.setattr(qc_service.qc_repository, "list_warnings_by_workspace", fake_list)
     monkeypatch.setattr(qc_service.qc_repository, "get_warning_by_id", fake_get_warning)
@@ -257,6 +310,23 @@ def test_qc_service_tr09_lifecycle_rerun_and_for_update(monkeypatch):
     assert for_update_calls[-1] is True
     assert annotations_store[ann_empty_id]["source"] == "interpolated"
 
+    # A retry, even with duplicate results, preserves both progress and identity.
+    item = qc_service.ComputedQCItem(
+        ann_empty_id, track_id, "demo-scene", "demo-000", 1, 0, warning.reason
+    )
+    assert qc_service.persist_computed_qc(db, [item, item]) == [acked]
+    resolved = qc_service.update_warning_status(
+        db,
+        warning.id,
+        WarningUpdate(status="resolved", expected_annotation_revision=1),
+    )
+    assert qc_service.persist_computed_qc(db, [item]) == [resolved]
+    assert len(warnings_store) == 1
+    with pytest.raises(ValueError, match="Conflicting QC results"):
+        qc_service.persist_computed_qc(db, [item, replace(item, reason=None)])
+    assert qc_service.persist_computed_qc(db, [replace(item, scene_id="other")]) == []
+    assert qc_service.list_workspace_warnings(db, ws_id) == [resolved]
+
     # Wrong revision -> 409 STALE_WARNING
     with pytest.raises(QCConflictError) as exc_stale:
         qc_service.update_warning_status(
@@ -268,6 +338,8 @@ def test_qc_service_tr09_lifecycle_rerun_and_for_update(monkeypatch):
 
     # Re-run QC after label is updated to rev 2 and now passes (0 warnings) -> old warning obsolete
     annotations_store[ann_empty_id]["revision"] = 2
+    assert qc_service.persist_computed_qc(db, [item]) == []
+    assert warnings_store[warning.id]["status"] == "resolved"
     recheck = qc_service.evaluate_and_persist(
         db,
         ds,

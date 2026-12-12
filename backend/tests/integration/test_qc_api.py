@@ -1,10 +1,13 @@
 """Integration tests for T06a QC Warnings API (FastAPI + optional disposable PostgreSQL)."""
+
 import os
+from dataclasses import replace
 from uuid import uuid4
 
 import pytest
 import sqlalchemy as sa
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
 
 from app.api.v1.qc import get_qc_db
 from app.domain.entities.cuboid import Cuboid
@@ -225,30 +228,80 @@ def test_qc_persistence_on_disposable_postgres():
             assert len(created) == 1
             warn = created[0]
 
+            item = qc_service.ComputedQCItem(
+                ann_id, track_id, scene_id, frame_id, 1, 0, warn.reason
+            )
+            assert qc_service.persist_computed_qc(conn, [item, item]) == [warn]
+
             # Review status remains untouched (TR-09)
             rev_status = conn.scalar(
                 sa.select(annotations.c.review_status).where(annotations.c.id == ann_id)
             )
             assert rev_status == "pending"
 
-            # Acknowledge via service
-            acked = qc_service.update_warning_status(
+            # Run real HTTP handlers and SQL inside a savepoint of the test transaction.
+            def test_session():
+                with Session(bind=conn, join_transaction_mode="create_savepoint") as session:
+                    yield session
+
+            app = create_app()
+            app.dependency_overrides[get_qc_db] = test_session
+            with TestClient(app) as client:
+                url_path = f"/api/v1/workspaces/{ws_id}/warnings?include_obsolete=false"
+                assert client.get(url_path).json() == [warn.model_dump(mode="json")]
+                response = client.patch(
+                    f"/api/v1/warnings/{warn.id}",
+                    json={"status": "acknowledged", "expected_annotation_revision": 1},
+                )
+                assert response.status_code == 200
+                acked = QcWarningOut.model_validate(response.json())
+                assert acked == warn.model_copy(update={"status": "acknowledged"})
+                assert client.get(url_path).json() == [acked.model_dump(mode="json")]
+            assert conn.execute(
+                sa.select(annotations.c.source, annotations.c.review_status).where(
+                    annotations.c.id == ann_id
+                )
+            ).one() == ("interpolated", "pending")
+
+            assert qc_service.persist_computed_qc(conn, [item]) == [acked]
+            resolved = qc_service.update_warning_status(
                 conn,
                 warn.id,
-                WarningUpdate(status="acknowledged", expected_annotation_revision=1),
+                WarningUpdate(status="resolved", expected_annotation_revision=1),
                 commit=False,
             )
-            assert acked.status == "acknowledged"
+            refreshed = replace(item, reason="Updated threshold")
+            [same] = qc_service.persist_computed_qc(conn, [refreshed, refreshed])
+            assert same == resolved.model_copy(update={"reason": refreshed.reason})
+            assert qc_service.list_workspace_warnings(conn, ws_id) == [same]
+
+            # Simulate an edit and a delayed result from the previous revision.
+            conn.execute(
+                sa.update(annotations).where(annotations.c.id == ann_id).values(revision=2)
+            )
+            assert qc_service.list_workspace_warnings(conn, ws_id, include_obsolete=False) == []
+            assert qc_service.invalidate_for_frames(conn, track_id, [frame_id]) == 1
+            revised = replace(item, annotation_revision=2)
+            [new] = qc_service.persist_computed_qc(conn, [item, revised, revised])
+            assert new.id != warn.id and new.status == "unread"
+            assert qc_service.persist_computed_qc(conn, [item]) == []
+            assert qc_service.list_workspace_warnings(conn, ws_id, include_obsolete=False) == [new]
 
             # Invalidate + retract annotation -> ON DELETE SET NULL retains obsolete history
             assert qc_service.invalidate_for_frames(conn, track_id, [frame_id]) == 1
             conn.execute(sa.delete(annotations).where(annotations.c.id == ann_id))
 
-            row = conn.execute(
-                sa.select(qc_warnings).where(qc_warnings.c.id == warn.id)
-            ).mappings().one()
+            row = (
+                conn.execute(sa.select(qc_warnings).where(qc_warnings.c.id == warn.id))
+                .mappings()
+                .one()
+            )
             assert row["annotation_id"] is None
             assert row["status"] == "obsolete"
+            assert qc_service.persist_computed_qc(conn, [revised]) == []
+            history = qc_service.list_workspace_warnings(conn, ws_id)
+            assert len(history) == 2
+            assert all(w.status == "obsolete" and w.annotation_id is None for w in history)
 
             tx.rollback()
     finally:

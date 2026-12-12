@@ -2,6 +2,7 @@
 
 Repositories never commit independently; application services own transactions (AGENTS.md §4).
 """
+
 from collections.abc import Sequence
 from uuid import UUID, uuid4
 
@@ -26,14 +27,23 @@ def list_warnings_by_workspace(
     *,
     include_obsolete: bool = True,
 ) -> list[dict]:
+    # Expose stale results as history even if a mutation missed the invalidation hook.
+    current = sa.and_(
+        tracks.c.deleted_at.is_(None),
+        annotations.c.id.is_not(None),
+        annotations.c.revision == qc_warnings.c.annotation_revision,
+    )
+    status = sa.case((current, qc_warnings.c.status), else_="obsolete")
     stmt = (
-        sa.select(qc_warnings)
+        sa.select(*[c for c in qc_warnings.c if c.name != "status"], status.label("status"))
+        .select_from(qc_warnings)
         .join(tracks, qc_warnings.c.track_id == tracks.c.id)
+        .outerjoin(annotations, qc_warnings.c.annotation_id == annotations.c.id)
         .where(tracks.c.workspace_id == workspace_id)
         .order_by(qc_warnings.c.created_at.desc(), qc_warnings.c.id.asc())
     )
     if not include_obsolete:
-        stmt = stmt.where(qc_warnings.c.status != "obsolete")
+        stmt = stmt.where(current, qc_warnings.c.status != "obsolete")
     return [dict(row) for row in db.execute(stmt).mappings().all()]
 
 
@@ -50,15 +60,58 @@ def get_warning_by_id(
     return dict(row) if row is not None else None
 
 
+def _annotation_state():
+    return (
+        sa.select(
+            annotations.c.id,
+            annotations.c.track_id,
+            annotations.c.scene_id,
+            annotations.c.frame_id,
+            annotations.c.source,
+            annotations.c.revision,
+        )
+        .select_from(tracks)
+        .join(annotations, annotations.c.track_id == tracks.c.id)
+        .where(tracks.c.deleted_at.is_(None))
+    )
+
+
+def lock_annotation_states(db, annotation_ids: Sequence[UUID]) -> dict[UUID, dict]:
+    """Serialize concurrent QC writers even when there is no warning to lock yet."""
+    stmt = (
+        _annotation_state()
+        .where(annotations.c.id.in_(annotation_ids))
+        .order_by(tracks.c.id, annotations.c.id)
+        .with_for_update()
+    )
+    return {row["id"]: dict(row) for row in db.execute(stmt).mappings()}
+
+
+def lock_active_warnings(db, targets: Sequence[tuple[UUID, str]]) -> list[dict]:
+    stmt = (
+        sa.select(qc_warnings)
+        .where(
+            sa.tuple_(qc_warnings.c.track_id, qc_warnings.c.frame_id).in_(targets),
+            qc_warnings.c.status != "obsolete",
+        )
+        .order_by(qc_warnings.c.id)
+        .with_for_update()
+    )
+    return [dict(row) for row in db.execute(stmt).mappings()]
+
+
+def refresh_warning(db, warning_id: UUID, point_count: int, reason: str) -> dict:
+    stmt = (
+        sa.update(qc_warnings)
+        .where(qc_warnings.c.id == warning_id)
+        .values(point_count=point_count, reason=reason)
+        .returning(qc_warnings)
+    )
+    return dict(db.execute(stmt).mappings().one())
+
+
 def get_annotation_state(db, annotation_id: UUID) -> dict | None:
-    stmt = sa.select(
-        annotations.c.id,
-        annotations.c.track_id,
-        annotations.c.scene_id,
-        annotations.c.frame_id,
-        annotations.c.source,
-        annotations.c.revision,
-    ).where(annotations.c.id == annotation_id)
+    stmt = _annotation_state().where(annotations.c.id == annotation_id)
     row = db.execute(stmt).mappings().one_or_none()
     return dict(row) if row is not None else None
 

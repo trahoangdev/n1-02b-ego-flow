@@ -59,7 +59,11 @@ jobs:
       - run: uv run --frozen alembic upgrade head
       - run: uv run --frozen python -m app.infrastructure.database.check
       - name: Verify constraints, rollback, import replay and least privileges
-        run: uv run --frozen --extra dev pytest -q tests/integration/test_database_foundation.py tests/integration/test_nuscenes_loader.py
+        run: >-
+          uv run --frozen --extra dev pytest -q
+          tests/integration/test_database_foundation.py
+          tests/integration/test_nuscenes_loader.py
+          tests/integration/test_qc_api.py
   frontend:
     runs-on: ubuntu-latest
     defaults:

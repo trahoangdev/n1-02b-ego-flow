@@ -7,9 +7,10 @@
 - Locks warning rows with SELECT ... FOR UPDATE on status transitions.
 - Never auto-approves or auto-rejects annotations (review_status stays untouched).
 """
+
 from collections import defaultdict
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from uuid import UUID
 
 from app.config import Settings, get_settings
@@ -120,6 +121,8 @@ def compute_qc_for_annotations(
     results: list[ComputedQCItem] = []
     for frame_id, frame_items in by_frame.items():
         frame = dataset.frame(frame_id)
+        if any(item.scene_id != frame.scene_id for item in frame_items):
+            raise ValueError("QC annotation and dataset frame belong to different scenes")
         points_xyz = decode_xyzi_to_xyz(dataset.pointcloud(frame_id))
         t_global_from_ego = transform_matrix(
             frame.global_from_ego.translation,
@@ -153,46 +156,89 @@ def compute_qc_for_annotations(
     return results
 
 
+def _lock_current_results(
+    db,
+    computed_items: Sequence[ComputedQCItem],
+) -> dict[tuple[UUID, str], ComputedQCItem]:
+    unique = {}
+    for item in computed_items:
+        key = (item.annotation_id, item.annotation_revision)
+        if unique.setdefault(key, item) != item:
+            raise ValueError("Conflicting QC results for the same annotation revision")
+    if not unique:
+        return {}
+
+    # Serialize concurrent first runs even when there is no warning to lock yet.
+    annotation_ids = {item.annotation_id for item in unique.values()}
+    states = qc_repository.lock_annotation_states(db, list(annotation_ids))
+    targets = {}
+    for item in unique.values():
+        current = states.get(item.annotation_id)
+        if (
+            current is not None
+            and current["track_id"] == item.track_id
+            and current["scene_id"] == item.scene_id
+            and current["frame_id"] == item.frame_id
+            and current["revision"] == item.annotation_revision
+            and is_official_source(current["source"])
+        ):
+            targets[item.track_id, item.frame_id] = item
+    return targets
+
+
+def _retain_warning(db, item: ComputedQCItem, previous: list[dict]) -> dict | None:
+    """Keep the most advanced user decision if a previous run left duplicates."""
+    matching = [
+        row
+        for row in previous
+        if item.reason is not None
+        and row["annotation_id"] == item.annotation_id
+        and row["annotation_revision"] == item.annotation_revision
+    ]
+    priority = {"unread": 0, "acknowledged": 1, "resolved": 2}
+    keep = max(matching, key=lambda row: priority[row["status"]], default=None)
+    for row in previous:
+        if row is not keep:
+            qc_repository.update_warning_status(db, row["id"], "obsolete")
+    if (
+        keep is not None
+        and item.reason is not None
+        and (keep["point_count"] != item.point_count or keep["reason"] != item.reason)
+    ):
+        return qc_repository.refresh_warning(db, keep["id"], item.point_count, item.reason)
+    return keep
+
+
 def persist_computed_qc(
     db,
     computed_items: Sequence[ComputedQCItem],
     *,
     commit: bool = False,
 ) -> list[QcWarningOut]:
-    """Persist verified warnings and obsolete stale ones for every still-current annotation."""
-    rows_to_insert: list[dict] = []
-    for item in computed_items:
-        current = qc_repository.get_annotation_state(db, item.annotation_id)
-        if current is None:
-            continue
-        if (
-            current["track_id"] != item.track_id
-            or current["frame_id"] != item.frame_id
-            or current["revision"] != item.annotation_revision
-            or not is_official_source(current["source"])
-        ):
-            continue
+    """Return one current warning per failing annotation, including reused warnings."""
+    targets = _lock_current_results(db, computed_items)
+    active = defaultdict(list)
+    if targets:
+        for row in qc_repository.lock_active_warnings(db, list(targets)):
+            active[row["track_id"], row["frame_id"]].append(row)
 
-        # Always obsolete prior active warnings for this frame, even when 0 warnings remain.
-        qc_repository.obsolete_warnings_for_frames(db, item.track_id, [item.frame_id])
-        if item.reason is not None:
-            rows_to_insert.append(
-                {
-                    "track_id": item.track_id,
-                    "scene_id": item.scene_id,
-                    "frame_id": item.frame_id,
-                    "annotation_id": item.annotation_id,
-                    "annotation_revision": item.annotation_revision,
-                    "point_count": item.point_count,
-                    "reason": item.reason,
-                    "status": "unread",
-                }
-            )
+    rows_to_insert = []
+    results = {}
+    for target, item in targets.items():
+        keep = _retain_warning(db, item, active[target])
+        if item.reason is None:
+            continue
+        if keep is not None:
+            results[target] = keep
+        else:
+            rows_to_insert.append(asdict(item))
 
-    inserted = qc_repository.insert_warnings(db, rows_to_insert)
+    for row in qc_repository.insert_warnings(db, rows_to_insert):
+        results[row["track_id"], row["frame_id"]] = row
+    warnings = [_to_warning_out(results[key]) for key in targets if key in results]
     if commit:
         db.commit()
-    return [_to_warning_out(row) for row in inserted]
+    return warnings
 
 
 def evaluate_and_persist(
@@ -245,9 +291,7 @@ def update_warning_status(
 
     annotation_id = warning["annotation_id"]
     current_ann = (
-        qc_repository.get_annotation_state(db, annotation_id)
-        if annotation_id is not None
-        else None
+        qc_repository.get_annotation_state(db, annotation_id) if annotation_id is not None else None
     )
     if (
         current_ann is None

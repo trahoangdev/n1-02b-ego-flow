@@ -30,9 +30,20 @@ See `contracts/coordinate-conventions.md` for normative axes, time, quaternion, 
 
 Pydantic validates finite geometry, positive size, unit quaternion. Backend checks track/frame/workspace scope, range, conflict and timestamp. Server owns source, revision, identity; frontend may not submit `source=keyframe` through generic CRUD. `PUT keyframe` is explicit confirm command. Persist annotations in global; FrameAnnotation response target includes id, track_id, frame_id, source (keyframe/interpolated/extrapolated), cuboid, review_status, annotation revision. Preview response separate type source=preview, target_frame_id, source_frame_id, track_id, cuboid; no persisted annotation_id/review/revision. TS type sketch follows this nested cuboid design; settle and generate final response types in T02. Do not use placeholders as final API contract.
 
-## QC and event contracts (planned)
+## QC warnings (T06a / TR-09)
 
-Warning: warning_id, track_id, frame_id, annotation_id nullable after withdrawal, annotation_revision, point_count, reason, status. `acknowledged` and `resolved` do not modify keyframe; `obsolete` server-owned. Event: run_id, event_type, frame_id/track_id optional, duration_ms optional, server timestamp. Event types/acceptance and export versioned by T07. No PII or ground truth in events.
+- `GET /api/v1/workspaces/{workspace_id}/warnings` returns `id`, `track_id`, `frame_id`, `annotation_id` (nullable after withdrawal), `annotation_revision`, `point_count`, `reason` and `status`. Use `?include_obsolete=false` for the current list. A missing annotation, revision mismatch or deleted track appears as obsolete even if invalidation was missed.
+- `PATCH /api/v1/warnings/{warning_id}` accepts `status` (`acknowledged` or `resolved`) and `expected_annotation_revision`. Stale or obsolete warnings and invalid transitions return 409. Only the server marks warnings obsolete. These actions preserve keyframes and review status.
+
+### T02/T05 integration points (pending mutation handlers)
+
+1. In the label transaction, validate workspace and track, lock the track and write the delta. Call `qc_service.invalidate_for_frames(db, track_id, affected_frame_ids)` for changed or retracted frames only, or `invalidate_for_track(db, track_id)` for soft deletion. Use frame IDs, not indices. Roll back together on error.
+2. After commit, pass the changed official labels as `AnnotationForQC` with committed annotation revisions, class IDs and global cuboids to `compute_qc_for_annotations(dataset, candidates)`. Exclude withdrawals. Preview is ignored. Run LiDAR I/O outside the transaction.
+3. In a new transaction call `persist_computed_qc(db, results)` and commit. It drops stale results, merges identical duplicates and rejects conflicting results for the same annotation revision. A continuing warning keeps its ID and status. A passing check retires it. A new failing revision starts unread. The return value includes reused warnings. Do not report QC as complete on failure.
+
+## Event contract (planned)
+
+Events include run_id, event_type, optional frame_id/track_id and duration_ms, and a server timestamp. Event types/acceptance and export versioned by T07. No PII or ground truth in events.
 
 ## Contract evolution
 
