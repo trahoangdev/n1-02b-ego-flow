@@ -108,7 +108,7 @@ test('full T03b/T03c/T03e workflow: all-track Preview, F0->F4->F7 propagation, 4
       id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
       track_id: '11111111-1111-4111-8111-111111111111',
       frame_id: 'demo-002',
-      annotation_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      annotation_id: '11111111-1111-4111-8111-111111111111-demo-002',
       annotation_revision: 1,
       point_count: 3,
       reason: 'Low LiDAR point density',

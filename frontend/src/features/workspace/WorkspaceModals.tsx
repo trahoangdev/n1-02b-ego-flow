@@ -1,3 +1,4 @@
+import { isOpenWarning } from '../qc/warnings';
 import type { QcWarning, TrackSummary } from '../../shared/types/annotation';
 import type { ResolvedFrameCuboid } from '../cuboid/cuboid.utils';
 
@@ -77,7 +78,7 @@ export function StatisticsModal({
   for (const c of frameCuboids) {
     bySource[c.source] += 1;
   }
-  const activeWarnings = warnings.filter((w) => w.status !== 'obsolete');
+  const activeWarnings = warnings.filter(isOpenWarning);
 
   return (
     <div className="cvat-modal-backdrop" role="dialog" aria-label="Workspace statistics" onClick={onClose}>

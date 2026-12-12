@@ -1,3 +1,4 @@
+import { isOpenWarning } from '../qc/warnings';
 import { useMemo } from 'react';
 import type { KeyframeRecord, QcWarning, TrackSummary } from '../../shared/types/annotation';
 import type { FrameSummary } from '../../shared/types/dataset';
@@ -53,7 +54,7 @@ export function FrameNavigator({
   const warningFrames = useMemo(() => {
     const set = new Set<number>();
     for (const w of warnings) {
-      if (w.status === 'obsolete') continue;
+      if (!isOpenWarning(w)) continue;
       if (selectedTrack && w.track_id !== selectedTrack.id) continue;
       const idx = frameIndexById.get(w.frame_id);
       if (idx !== undefined) set.add(idx);

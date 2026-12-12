@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { getJson, requestJson } from '../../shared/api/client';
+import { ApiError, getJson, requestJson } from '../../shared/api/client';
 import type {
   FrameCuboidItem,
   KeyframeRecord,
@@ -33,15 +33,21 @@ function normalizeTrackSummary(raw: Record<string, unknown>): TrackSummary {
 }
 
 function normalizeWarning(raw: Record<string, unknown>): QcWarning {
+  if (!(raw.id ?? raw.warning_id) || !raw.track_id || !raw.frame_id ||
+      !Number.isInteger(raw.annotation_revision) || Number(raw.annotation_revision) < 1 ||
+      !Number.isInteger(raw.point_count) || Number(raw.point_count) < 0 ||
+      !['unread', 'acknowledged', 'resolved', 'obsolete'].includes(String(raw.status))) {
+    throw new Error('Invalid QC warning data. Refresh the queue.');
+  }
   return {
-    id: String(raw.id ?? raw.warning_id ?? ''),
+    id: String(raw.id ?? raw.warning_id),
     track_id: String(raw.track_id ?? ''),
     frame_id: String(raw.frame_id ?? ''),
     annotation_id: raw.annotation_id ? String(raw.annotation_id) : null,
-    annotation_revision: Number(raw.annotation_revision ?? 1),
-    point_count: Number(raw.point_count ?? 0),
+    annotation_revision: Number(raw.annotation_revision),
+    point_count: Number(raw.point_count),
     reason: String(raw.reason ?? 'Low LiDAR point count'),
-    status: (raw.status as QcWarning['status']) ?? 'unread',
+    status: raw.status as QcWarning['status'],
   };
 }
 
@@ -96,6 +102,7 @@ export function useWorkspaceWarnings(workspaceId: string, sceneId: string | null
   return useQuery({
     queryKey: ['warnings', workspaceId, sceneId],
     enabled: valid,
+    refetchOnWindowFocus: 'always',
     queryFn: async ({ signal }) => {
       const rows = await getJson<Record<string, unknown>[]>(
         `/workspaces/${encodeURIComponent(workspaceId)}/warnings`,
@@ -210,16 +217,39 @@ export function useDeleteTrack(workspaceId: string, sceneId: string | null) {
 }
 
 export function useUpdateWarning(workspaceId: string, sceneId: string | null) {
-  const qc = useQueryClient();
+  const client = useQueryClient();
+  const queryKey = ['warnings', workspaceId, sceneId];
   return useMutation({
-    mutationFn: ({ warningId, payload }: { warningId: string; payload: WarningUpdatePayload }) =>
-      requestJson<Record<string, unknown>>(
+    mutationFn: async ({ warningId, payload }: { warningId: string; payload: WarningUpdatePayload }) => {
+      const row = await requestJson<Record<string, unknown>>(
         'PATCH',
         `/warnings/${encodeURIComponent(warningId)}`,
         payload,
-      ),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['warnings', workspaceId, sceneId] });
+      );
+      return normalizeWarning(row);
+    },
+    onSuccess: async (updated) => {
+      // A GET issued before the PATCH must not restore an old status.
+      await client.cancelQueries({ queryKey });
+      client.setQueryData<QcWarning[]>(queryKey, (rows) => rows?.map((row) =>
+        row.id === updated.id && row.annotation_revision === updated.annotation_revision &&
+        row.status !== 'obsolete' ? updated : row,
+      ));
+      await client.invalidateQueries({ queryKey });
+    },
+    onError: async (error, { warningId }) => {
+      if (!(error instanceof ApiError) || (!error.isConflict && error.status !== 404)) return;
+      await client.cancelQueries({ queryKey });
+      if (error.code === 'STALE_WARNING' || error.code === 'WARNING_OBSOLETE' || error.status === 404) {
+        client.setQueryData<QcWarning[]>(queryKey, (rows) => rows?.map((row) =>
+          row.id === warningId ? { ...row, status: 'obsolete' } : row,
+        ));
+      }
+      await Promise.all([
+        client.invalidateQueries({ queryKey }),
+        client.invalidateQueries({ queryKey: ['frame-annotations', workspaceId, sceneId] }),
+        client.invalidateQueries({ queryKey: ['tracks', workspaceId, sceneId] }),
+      ]);
     },
   });
 }

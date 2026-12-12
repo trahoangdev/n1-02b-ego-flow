@@ -85,7 +85,7 @@ export function ControlsSidebar({
       }
       if (event.altKey) return;
 
-      if (event.key === 'Tab' && onCycleTrack) {
+      if (event.key === 'Tab' && onCycleTrack && target?.tagName !== 'BUTTON') {
         event.preventDefault();
         onCycleTrack(event.shiftKey ? -1 : 1);
         return;

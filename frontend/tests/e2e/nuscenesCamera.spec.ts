@@ -27,7 +27,11 @@ test('draws devkit-referenced edges on real RGB images', async ({ page }, testIn
   await page.addInitScript((annotations) => { window.cameraTestAnnotations = annotations; },
     samples.map((sample) => sample.annotation));
   await page.goto('/tests/e2e/fixtures/camera.html');
-  await page.getByRole('combobox', { name: 'Scene' }).selectOption({ label: report.scene });
+  const scenes = page.getByRole('combobox', { name: 'Scene' });
+  // The option label also includes the number of frames, e.g. scene-0103 (40).
+  const target = scenes.getByRole('option', { name: report.scene });
+  await expect(target).toHaveCount(1);
+  await scenes.selectOption((await target.getAttribute('value'))!);
   const cameraGrid = page.locator('.camera-grid');
   const images = cameraGrid.getByRole('img');
   const front = page.getByRole('article', { name: 'CAM_FRONT', exact: true });

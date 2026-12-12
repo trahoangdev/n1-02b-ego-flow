@@ -9,7 +9,6 @@ import {
   useFrameAnnotations,
   useTrackKeyframes,
   useUpdateTrack,
-  useUpdateWarning,
   useWorkspaceTracks,
   useWorkspaceWarnings,
 } from '../features/annotations/annotations.api';
@@ -28,6 +27,7 @@ import {
   usePointCloud,
   useScenes,
 } from '../features/dataset/dataset.api';
+import { reconcileWarnings, jumpIndex } from '../features/qc/warnings';
 import { QcNotificationsPanel } from '../features/qc/QcNotificationsPanel';
 import { FrameNavigator } from '../features/timeline/FrameNavigator';
 import { TrackManagerPanel } from '../features/tracks/TrackManagerPanel';
@@ -42,7 +42,6 @@ import type {
   Cuboid,
   FrameCuboidItem,
   NuScenesClass,
-  QcWarning,
   TrackSummary,
   WorkspaceDraft,
 } from '../shared/types/annotation';
@@ -86,6 +85,8 @@ export function AnnotationPage({
     draftUndoStack,
     draftRedoStack,
     pendingNavigationFrame,
+    pendingQc,
+    requestQcJump,
     focusNonce,
     resetCameraNonce,
     cameraPresetRequest,
@@ -189,7 +190,6 @@ export function AnnotationPage({
   const deleteKeyframe = useDeleteKeyframe(workspaceId, sceneId);
   const updateTrack = useUpdateTrack(workspaceId, sceneId);
   const deleteTrack = useDeleteTrack(workspaceId, sceneId);
-  const updateWarning = useUpdateWarning(workspaceId, sceneId);
   const exportWorkspace = useExportWorkspace(workspaceId);
 
   const effectiveDraft: WorkspaceDraft | null = useMemo(() => {
@@ -476,31 +476,33 @@ export function AnnotationPage({
     [deleteTrack, discardDraft, selectTrack, selectedTrackId],
   );
 
-  const handleJumpToWarning = useCallback(
-    (targetFrameIndex: number, trackId: string) => {
-      // Jumping to a QC warning selects track + frame without confirming a keyframe (TR-09, CAM-05).
-      selectTrack(trackId);
-      requestFrameChange(targetFrameIndex, frameCount);
-    },
-    [frameCount, requestFrameChange, selectTrack],
+  const warnings = useMemo(
+    () => reconcileWarnings(
+      warningsQuery.data ?? [],
+      frame.data?.id,
+      frameAnnotationsQuery.isSuccess && frameAnnotationsQuery.dataUpdatedAt >= warningsQuery.dataUpdatedAt
+        ? frameAnnotationsQuery.data : undefined,
+    ),
+    [warningsQuery.data, warningsQuery.dataUpdatedAt, frame.data?.id, frameAnnotationsQuery.data,
+      frameAnnotationsQuery.isSuccess, frameAnnotationsQuery.dataUpdatedAt],
   );
 
-  const handleUpdateWarningStatus = useCallback(
-    async (warning: QcWarning, status: 'acknowledged' | 'resolved') => {
-      setActionError(null);
-      try {
-        await updateWarning.mutateAsync({
-          warningId: warning.id,
-          payload: {
-            status,
-            expected_annotation_revision: warning.annotation_revision,
-          },
-        });
-      } catch (err) {
-        setActionError(err instanceof Error ? err : new Error('Failed to update QC warning'));
-      }
-    },
-    [updateWarning],
+  // Keep retired rows out of the timeline after leaving this frame. The next GET
+  // remains authoritative. Never let older frame data override a newer QC response.
+  useEffect(() => {
+    const previous = warningsQuery.data;
+    if (!previous || !warnings.some((row, index) => row !== previous[index])) return;
+    queryClient.setQueryData<typeof previous>(['warnings', workspaceId, sceneId],
+      (rows) => rows === previous ? warnings : rows);
+  }, [queryClient, sceneId, workspaceId, warnings, warningsQuery.data]);
+
+  // A refresh can retire a warning while the draft confirmation is open.
+  const qcTargetExpired = pendingQc !== null && (
+    warningsQuery.isError || !warnings.some((warning) =>
+      warning.id === pendingQc.warningId && warning.track_id === pendingQc.trackId &&
+      jumpIndex(warning, frames.data?.[pendingNavigationFrame ?? -1],
+        tracks.find((track) => track.id === warning.track_id)) !== null,
+    )
   );
 
   const handleReloadWorkspace = useCallback(() => {
@@ -651,9 +653,11 @@ export function AnnotationPage({
             never auto-saves keyframes.
           </span>
           <div className="inline-controls">
-            <button type="button" className="btn-danger btn-xs" onClick={confirmDiscardAndNavigate}>
-              Discard Draft &amp; Go to Frame {pendingNavigationFrame}
-            </button>
+            {qcTargetExpired ? <span>QC target unavailable. Your draft is unchanged.</span> : (
+              <button type="button" className="btn-danger btn-xs" onClick={confirmDiscardAndNavigate}>
+                Discard Draft &amp; Go to Frame {pendingNavigationFrame}
+              </button>
+            )}
             <button type="button" className="btn-ghost btn-xs" onClick={cancelPendingNavigation}>
               Stay on Frame {frameIndex}
             </button>
@@ -799,6 +803,26 @@ export function AnnotationPage({
         </div>
 
         <aside className="sidebar">
+          <QcNotificationsPanel
+            key={workspaceId + '/' + sceneId}
+            workspaceId={workspaceId}
+            sceneId={sceneId}
+            warnings={warnings}
+            warningsError={externalCuboids ? null : warningsQuery.error}
+            loading={warningsQuery.isPending}
+            refreshing={warningsQuery.isFetching}
+            tracks={tracks}
+            frames={frames.data ?? []}
+            frameIndex={frameIndex}
+            selectedTrackId={selectedTrackId}
+            onRefresh={() => {
+              void warningsQuery.refetch();
+              void tracksQuery.refetch();
+              if (frame.data) void frameAnnotationsQuery.refetch();
+            }}
+            onJumpToWarning={requestQcJump}
+          />
+
           <TrackManagerPanel
             tracks={tracks}
             tracksError={externalCuboids ? null : tracksQuery.error}
@@ -860,18 +884,6 @@ export function AnnotationPage({
             onReloadWorkspace={handleReloadWorkspace}
           />
 
-          <QcNotificationsPanel
-            warnings={warningsQuery.data ?? []}
-            warningsError={externalCuboids ? null : warningsQuery.error}
-            tracks={tracks}
-            frames={frames.data ?? []}
-            updateBusy={updateWarning.isPending}
-            onJumpToWarning={handleJumpToWarning}
-            onUpdateWarningStatus={(w, status) => {
-              void handleUpdateWarningStatus(w, status);
-            }}
-          />
-
           <AppearancePanel
             colorBy={colorBy}
             pointColorMode={pointColorMode}
@@ -907,7 +919,7 @@ export function AnnotationPage({
           frames={frames.data ?? []}
           selectedTrack={selectedTrack}
           selectedTrackKeyframes={selectedTrackKeyframesQuery.data ?? []}
-          warnings={warningsQuery.data ?? []}
+          warnings={warnings}
           frameStep={frameStep}
           playbackFps={playbackFps}
           isPlaying={isPlaying}
@@ -926,7 +938,7 @@ export function AnnotationPage({
           pointCount={pointCount}
           tracks={tracks}
           frameCuboids={resolvedCuboids}
-          warnings={warningsQuery.data ?? []}
+          warnings={warnings}
           onClose={() => setActiveModal(null)}
         />
       )}

@@ -100,6 +100,7 @@ export type WorkspaceState = {
   draftRedoStack: WorkspaceDraft[];
   lastDraftPushMs: number;
   pendingNavigationFrame: number | null;
+  pendingQc: { warningId: string; trackId: string } | null;
 
   // 3D Camera requests
   focusNonce: number;
@@ -110,6 +111,7 @@ export type WorkspaceState = {
   setWorkspaceId: (workspaceId: string) => void;
   goToFrame: (index: number) => void;
   requestFrameChange: (index: number, maxCount?: number) => void;
+  requestQcJump: (index: number, trackId: string, warningId: string) => void;
   confirmDiscardAndNavigate: () => void;
   cancelPendingNavigation: () => void;
   selectTrack: (id: string | null) => void;
@@ -167,6 +169,28 @@ export type WorkspaceState = {
   discardDraft: () => void;
 };
 
+function navigationState(
+  frameIndex: number,
+  hiddenTrackIds: Record<string, boolean>,
+  trackId?: string,
+): Partial<WorkspaceState> {
+  return {
+    frameIndex,
+    ...(trackId && {
+      selectedTrackId: trackId,
+      hiddenTrackIds: { ...hiddenTrackIds, [trackId]: false },
+      activeTool: 'select' as const,
+    }),
+    isPlaying: false,
+    draft: null,
+    draftUndoStack: [],
+    draftRedoStack: [],
+    lastDraftPushMs: 0,
+    pendingNavigationFrame: null,
+    pendingQc: null,
+  };
+}
+
 let draftSeq = 1;
 
 export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
@@ -203,6 +227,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   draftRedoStack: [],
   lastDraftPushMs: 0,
   pendingNavigationFrame: null,
+  pendingQc: null,
 
   focusNonce: 0,
   resetCameraNonce: 0,
@@ -223,6 +248,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
             draftRedoStack: [],
             lastDraftPushMs: 0,
             pendingNavigationFrame: null,
+            pendingQc: null,
             hiddenTrackIds: {},
             lockedTrackIds: {},
             pinnedTrackIds: {},
@@ -242,13 +268,14 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
             draftRedoStack: [],
             lastDraftPushMs: 0,
             pendingNavigationFrame: null,
+            pendingQc: null,
           },
     ),
 
   goToFrame: (index) =>
     set((state) => {
       const nextIndex = Math.max(0, Math.trunc(index));
-      if (nextIndex === state.frameIndex) return { pendingNavigationFrame: null };
+      if (nextIndex === state.frameIndex) return { pendingNavigationFrame: null, pendingQc: null };
       // Navigating frames preserves selectedTrackId within the same scene (Invariant #1)
       // and NEVER auto-saves a draft (Invariant #2).
       return {
@@ -258,6 +285,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         draftRedoStack: [],
         lastDraftPushMs: 0,
         pendingNavigationFrame: null,
+        pendingQc: null,
       };
     }),
 
@@ -267,27 +295,30 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const clamped = Math.min(upper, Math.max(0, Math.trunc(index)));
     if (clamped === state.frameIndex) return;
     if (state.draft?.dirty) {
-      set({ isPlaying: false, pendingNavigationFrame: clamped });
+      set({ isPlaying: false, pendingNavigationFrame: clamped, pendingQc: null });
       return;
     }
     state.goToFrame(clamped);
   },
 
-  confirmDiscardAndNavigate: () => {
-    const target = get().pendingNavigationFrame;
-    if (target === null) return;
-    set({
-      frameIndex: target,
-      isPlaying: false,
-      draft: null,
-      draftUndoStack: [],
-      draftRedoStack: [],
-      lastDraftPushMs: 0,
-      pendingNavigationFrame: null,
-    });
+  requestQcJump: (index, trackId, warningId) => {
+    const state = get();
+    if (!Number.isInteger(index) || index < 0 || !trackId) return;
+    // Stage both coordinates together. Cancel must leave the current selection intact.
+    if (state.draft?.dirty) {
+      set({ isPlaying: false, pendingNavigationFrame: index, pendingQc: { trackId, warningId } });
+      return;
+    }
+    set(navigationState(index, state.hiddenTrackIds, trackId));
   },
 
-  cancelPendingNavigation: () => set({ pendingNavigationFrame: null }),
+  confirmDiscardAndNavigate: () => {
+    const { pendingNavigationFrame: target, pendingQc, hiddenTrackIds } = get();
+    if (target === null) return;
+    set(navigationState(target, hiddenTrackIds, pendingQc?.trackId));
+  },
+
+  cancelPendingNavigation: () => set({ pendingNavigationFrame: null, pendingQc: null }),
 
   selectTrack: (id) =>
     set((state) => ({
@@ -365,6 +396,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       activeTool: 'translate',
       isPlaying: false,
       pendingNavigationFrame: null,
+      pendingQc: null,
       draftUndoStack: [],
       draftRedoStack: [],
       lastDraftPushMs: 0,
@@ -387,6 +419,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       selectedTrackId: trackId,
       isPlaying: false,
       pendingNavigationFrame: null,
+      pendingQc: null,
       draftUndoStack: [],
       draftRedoStack: [],
       lastDraftPushMs: 0,
@@ -461,6 +494,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       draftRedoStack: [],
       lastDraftPushMs: 0,
       pendingNavigationFrame: null,
+      pendingQc: null,
       selectedTrackId:
         state.draft?.is_new_track && state.selectedTrackId === state.draft.track_id
           ? null
