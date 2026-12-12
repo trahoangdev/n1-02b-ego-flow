@@ -3,6 +3,7 @@ from pathlib import Path
 
 from alembic.script import ScriptDirectory
 from sqlalchemy import text
+
 from .connection import get_engine
 from .models.schema import SCHEMA, metadata
 
@@ -122,7 +123,7 @@ def main(argv=None) -> int:
         for error in errors:
             print(error)
         return 1 if errors else 0
-    except Exception:
+    except Exception:  # noqa: BLE001 -- CLI boundary must not disclose connection secrets.
         print(
             "Database check failed. Check URL, credentials, network and TLS; secrets not printed."
         )

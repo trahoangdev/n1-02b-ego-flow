@@ -8,7 +8,11 @@ import pytest
 from sqlalchemy import create_engine, delete, insert, select, text
 from sqlalchemy.exc import DBAPIError, IntegrityError, ProgrammingError
 
-from app.infrastructure.database.check import inspect_runtime_privileges, inspect_schema_state, readiness_errors
+from app.infrastructure.database.check import (
+    inspect_runtime_privileges,
+    inspect_schema_state,
+    readiness_errors,
+)
 from app.infrastructure.database.connection import postgres_url
 from app.infrastructure.database.models.schema import (
     SCHEMA,
