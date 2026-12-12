@@ -292,7 +292,7 @@ def test_live_least_privilege_roles_and_grant_script():
                 ))
                 if missing_roles:
                     with pytest.raises(DBAPIError, match="Required role .* is missing"), conn.begin_nested():
-                        conn.exec_driver_sql(grant_sql)
+                        conn.execute(text(grant_sql))
 
                 for role_name in ("egoflow_app", "egoflow_metadata_import"):
                     exists = conn.scalar(
@@ -307,8 +307,8 @@ def test_live_least_privilege_roles_and_grant_script():
                 conn.exec_driver_sql("GRANT ALL ON ALL TABLES IN SCHEMA egoflow TO egoflow_app")
                 conn.exec_driver_sql("GRANT CREATE ON SCHEMA egoflow TO egoflow_app")
                 conn.exec_driver_sql("GRANT ALL ON ALL TABLES IN SCHEMA egoflow TO egoflow_metadata_import")
-                conn.exec_driver_sql(grant_sql)
-                conn.exec_driver_sql(grant_sql)  # Reapplying must preserve the exact policy.
+                conn.execute(text(grant_sql))
+                conn.execute(text(grant_sql))  # Reapplying must preserve the exact policy.
 
                 scene_id = "fnd02-acl-scene"
                 frame_id = "fnd02-acl-f0"
