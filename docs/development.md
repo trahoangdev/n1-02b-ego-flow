@@ -2,7 +2,7 @@
 
 ## Setup và working agreement
 
-Xem root README. Python 3.12, Node 22, uv/npm. Tạo `.env` local, không commit. Chạy demo trước, sau đó adapter nuScenes, Supabase dev riêng. Không chạy write migration tự động. Sau cài đặt thật commit lockfiles; CI freeze versions. macOS/Linux/Windows WSL đều có thể dùng lệnh tương đương; Makefile optional. Nếu proxy/Vite/CORS lỗi, kiểm tra API 8000, frontend 5173 và environment; Docker browser 3000.
+Xem root README. Python 3.12, Node 22, uv/npm. Tạo `.env` local, không commit. Chạy demo trước, sau đó adapter nuScenes, Supabase dev riêng. Không chạy write migration tự động. Lockfiles đã được commit; cài bằng `uv sync --frozen --extra dev` và `npm ci`. CI kiểm tra drift OpenAPI và TS generated types. macOS/Linux/Windows WSL đều có thể dùng lệnh tương đương; Makefile optional. Nếu proxy/Vite/CORS lỗi, kiểm tra API 8000, frontend 5173 và environment; Docker browser 3000.
 
 ## Git
 
