@@ -8,7 +8,7 @@ import pytest
 from sqlalchemy import create_engine, delete, insert, select, text
 from sqlalchemy.exc import IntegrityError, ProgrammingError
 
-from app.infrastructure.database.check import inspect_schema_state
+from app.infrastructure.database.check import inspect_runtime_privileges, inspect_schema_state, readiness_errors
 from app.infrastructure.database.connection import postgres_url
 from app.infrastructure.database.models.schema import (
     SCHEMA,
@@ -68,6 +68,22 @@ def test_schema_metadata_declares_nine_tables_and_constraints():
 
     annotation_fk = next(iter(qc_warnings.c.annotation_id.foreign_keys))
     assert annotation_fk.ondelete == "SET NULL"
+
+
+@pytest.mark.parametrize(("change", "message"), [
+    ({"schema_exists": False}, "schema missing"),
+    ({"missing_tables": ["annotations"]}, "missing tables: annotations"),
+    ({"alembic_revision": "outdated"}, "Alembic revision does not match the migration head"),
+    ({"public_has_usage": True}, "PUBLIC has schema USAGE"),
+])
+def test_readiness_rejects_incomplete_or_public_schema(change, message):
+    state = {
+        "schema_exists": True, "missing_tables": [],
+        "alembic_revision": "0001_initial", "public_has_usage": False,
+    }
+    assert readiness_errors(state) == []
+    state.update(change)
+    assert message in readiness_errors(state)
 
 
 def test_offline_migration_upgrade_and_downgrade_sql():
@@ -255,6 +271,8 @@ def test_live_least_privilege_roles_and_grant_script():
     url = os.getenv("EGOFLOW_TEST_DATABASE_URL")
     if not url:
         pytest.skip("Requires an explicitly configured disposable or dev PostgreSQL database")
+    if os.getenv("EGOFLOW_TEST_ROLE_DDL_ALLOWED") != "1":
+        pytest.skip("Role/grant mutation tests require explicit disposable-database opt-in")
 
     grant_sql = (ROOT_DIR / "scripts/grant_roles.sql").read_text(encoding="utf-8")
     engine = create_engine(postgres_url(url), hide_parameters=True)
@@ -266,7 +284,7 @@ def test_live_least_privilege_roles_and_grant_script():
                     text("SELECT rolcreaterole OR rolsuper FROM pg_roles WHERE rolname = current_user")
                 )
                 if not can_create:
-                    pytest.skip("Current DB role cannot create roles for privilege simulation")
+                    pytest.fail("Role DDL tests were requested but the DB role cannot create roles")
 
                 for role_name in ("egoflow_app", "egoflow_metadata_import"):
                     exists = conn.scalar(
@@ -277,7 +295,12 @@ def test_live_least_privilege_roles_and_grant_script():
                         conn.exec_driver_sql(f"CREATE ROLE {role_name} NOLOGIN")
                     conn.exec_driver_sql(f"GRANT {role_name} TO CURRENT_USER")
 
+                # A previous over-grant must be removed, including on the Alembic table.
+                conn.exec_driver_sql("GRANT ALL ON ALL TABLES IN SCHEMA egoflow TO egoflow_app")
+                conn.exec_driver_sql("GRANT CREATE ON SCHEMA egoflow TO egoflow_app")
+                conn.exec_driver_sql("GRANT ALL ON ALL TABLES IN SCHEMA egoflow TO egoflow_metadata_import")
                 conn.exec_driver_sql(grant_sql)
+                conn.exec_driver_sql(grant_sql)  # Reapplying must preserve the exact policy.
 
                 scene_id = "fnd02-acl-scene"
                 frame_id = "fnd02-acl-f0"
@@ -300,6 +323,8 @@ def test_live_least_privilege_roles_and_grant_script():
                 )
 
                 conn.exec_driver_sql("SET LOCAL ROLE egoflow_app")
+                assert readiness_errors(inspect_schema_state(conn)) == []
+                assert inspect_runtime_privileges(conn) == []
                 assert conn.scalar(select(scenes.c.id).where(scenes.c.id == scene_id)) == scene_id
 
                 ws_id = uuid.uuid4()
@@ -333,6 +358,12 @@ def test_live_least_privilege_roles_and_grant_script():
 
                 conn.exec_driver_sql("RESET ROLE")
                 conn.exec_driver_sql("SET LOCAL ROLE egoflow_metadata_import")
+                assert not conn.scalar(text(
+                    "SELECT has_table_privilege(current_user, 'egoflow.annotations', 'SELECT')"
+                ))
+                assert not conn.scalar(text(
+                    "SELECT has_table_privilege(current_user, 'egoflow.scenes', 'UPDATE')"
+                ))
                 conn.execute(
                     insert(scenes),
                     {"id": "fnd02-acl-scene-2", "name": "FND02 ACL 2", "dataset_version": "v1.0-mini", "frame_count": 0},

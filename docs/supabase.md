@@ -26,14 +26,15 @@ uv run alembic upgrade head
 uv run alembic current
 ```
 
-The connection check only SELECT 1, no writes. Offline SQL mode requires URL but does not connect; can use placeholder URL for CI. Delete `migration-review.sql` after review or keep outside git. Verify 9 tables and alembic_version in schema. Never run downgrade/drop on shared or production without explicit approval and backup.
+The connection check uses a read-only transaction to verify the schema, nine tables, Alembic head and absence of PUBLIC schema usage. It exits nonzero when the database is incomplete or inaccessible. Use `uv run --frozen python -m app.infrastructure.database.check --runtime-role` with the runtime URL to also check effective table permissions and reject elevated role attributes or schema CREATE access. A successful admin connection is not a least-privilege runtime check. Offline SQL mode requires URL but does not connect; can use placeholder URL for CI. Delete `migration-review.sql` after review or keep outside git. Never run downgrade/drop on shared or production without explicit approval and backup.
 
 ## 3. Runtime least privilege (administrator task)
 
-Create a dedicated LOGIN role for backend with strong secret and only CONNECT/USAGE, SELECT on dataset metadata and minimal INSERT/UPDATE/DELETE for annotation/workspace/QC/events. Grant after migration; no superuser/bypass RLS/DDL needed. `scripts/grant_roles.sql` provides an idempotent post-migration script that revokes `PUBLIC`/`anon`/`authenticated` privileges on `egoflow` and applies these grants whenever `egoflow_app` or `egoflow_metadata_import` exist (example; run as migration owner):
+Provision both `egoflow_app` and `egoflow_metadata_import` as dedicated LOGIN roles with strong secrets and no SUPERUSER, CREATEDB, CREATEROLE, BYPASSRLS or REPLICATION. Keep passwords outside source control. Grant after migration; the script does not create roles or passwords. Run `scripts/grant_roles.sql` as the migration owner in one transaction (for psql, `-1 -v ON_ERROR_STOP=1`). It fails if either role is missing or has elevated attributes, revokes prior direct grants before applying the policy, and revokes `PUBLIC`/`anon`/`authenticated` access to `egoflow`. Inherited privileges must also be reviewed; verify the resulting runtime URL with `--runtime-role`.
 
 ```sql
 GRANT USAGE ON SCHEMA egoflow TO egoflow_app;
+GRANT SELECT ON egoflow.alembic_version TO egoflow_app;
 GRANT SELECT ON egoflow.scenes, egoflow.frames, egoflow.camera_samples TO egoflow_app;
 GRANT SELECT, INSERT, UPDATE ON egoflow.workspaces, egoflow.tracks TO egoflow_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON egoflow.annotations TO egoflow_app;
@@ -49,12 +50,14 @@ GRANT SELECT, INSERT ON egoflow.scenes, egoflow.frames, egoflow.camera_samples
     TO egoflow_metadata_import;
 ```
 
-To verify schema readiness, constraints, savepoint/transaction rollback, and least-privilege grants against a disposable or dev database without leaving test rows behind:
+To verify constraints and transaction rollback on an explicitly authorized dev database without leaving test rows behind:
 
 ```bash
 cd backend
 EGOFLOW_TEST_DATABASE_URL="<connection-string>" uv run pytest -q tests/integration/test_database_foundation.py
 ```
+
+Role/grant mutation tests require an additional `EGOFLOW_TEST_ROLE_DDL_ALLOWED=1` and are intended only for a disposable database; ordinary dev rollback tests skip them. They create NOLOGIN roles, seed excessive grants, apply the grant script twice, verify the exact effective runtime/import permissions, and roll everything back. The GitHub Actions `database` job bootstraps a fresh PostgreSQL 16 service, applies Alembic, and runs these tests with both opt-ins. It never uses Supabase secrets or touches the team's database.
 
 Keep privileges explicit per role. Revisit grants on every new migration. Runtime direct DB connection does not automatically carry user Auth JWT; if adding Supabase Auth, verify token server-side and enforce workspace membership on every request. Starter annotation routes fail closed; local read-only dataset API has no auth, do not public deploy. Auth/Storage/Realtime/Edge Functions not required for MVP. Rotating credentials: update secret environment, restart pool, verify connectivity; never log URL or query sensitive params.
 
