@@ -119,7 +119,7 @@ class AnnotationService:
         elif changed_keyframe:
             anchor = Label(index, frame.id, frame.timestamp_us, cuboid, "keyframe",
                            revision=existing.revision + 1, review_status="pending",
-                           label_id=existing.label_id or str(uuid4()))
+                           label_id=existing.label_id or str(_label_id(track_id, existing)))
         else:
             anchor = existing
 
