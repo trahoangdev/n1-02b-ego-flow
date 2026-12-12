@@ -1,6 +1,6 @@
 # FND-02 — kiểm tra Supabase dev ngày 12/12/2026
 
-Base tích hợp: `dev` tại `267b660`, cộng FND-01/03 (`efcb2d9`). Không đổi migration `0001_initial`; không chạy migration hoặc commit dữ liệu vào Supabase.
+Base kiểm tra code: `dev` tại `267b660`, cộng FND-01/03 (`efcb2d9`). Cấu hình role dev thực hiện sau khi PR #3/#4 được merge tại `ca628af`, với quyền của chủ dự án. Không đổi migration `0001_initial`; không chạy migration hoặc commit dữ liệu annotation/metadata vào Supabase. Chỉ CREATE ROLE và GRANT/REVOKE được commit để cấu hình quyền.
 
 ## Thay đổi
 
@@ -24,8 +24,23 @@ Môi trường Python 3.12.14, dependencies từ `uv.lock` bằng `uv sync --fro
 
 Frontend code và lockfiles không khác FND-01/03: xem [kết quả Node 22, build và E2E](fnd-01-03.md). Kiểm tra SQL offline cũng có trong test foundation. Những kiểm tra này hỗ trợ integrity cho TR-07/TR-10; không thay thế nghiệm thu save/export hoặc track lifecycle end-to-end.
 
-## Phần deployment còn lại
+## Hoàn tất cấu hình Supabase dev
 
-URL hiện có trên máy kết nối bằng role có quyền quản trị. Kiểm tra read-only cho thấy hai role `egoflow_app` và `egoflow_metadata_import` chưa tồn tại; runtime chưa đạt least privilege. Chưa tạo role, đặt password, áp grant hoặc đổi `.env` thật trong lượt kiểm tra này. Administrator phải provision hai LOGIN role không elevated, áp script grant trong một transaction, cập nhật runtime URL an toàn rồi chạy `--runtime-role` trước khi đóng gate FND-02 về môi trường.
+Ngày 12/12/2026, chủ dự án cho phép tạo hai role, áp quyền tối thiểu và cập nhật `.env` trên Supabase dev. Đã tạo `egoflow_app` và `egoflow_metadata_import` với LOGIN, NOINHERIT và không SUPERUSER/CREATEDB/CREATEROLE/BYPASSRLS/REPLICATION. Cấp CONNECT, áp `scripts/grant_roles.sql` trong một transaction; không thay đổi schema hoặc chạy migration.
 
-CI kiểm tra policy trên database tạm có thể xác nhận code grant/rollback; không được diễn giải kết quả CI thành bằng chứng đã cấu hình đúng role trên Supabase dev. Giữ API annotation fail-closed cho tới khi T02 cung cấp repository và transaction thực tế.
+`.env` dev đã được cập nhật: `DATABASE_URL` dùng runtime, `MIGRATION_DATABASE_URL` giữ kết nối quản trị trước đó, `METADATA_IMPORT_DATABASE_URL` giữ credential importer để dùng riêng cho tiến trình import. Giữ nguyên host/session-pooler, project suffix, TLS và các cấu hình khác. Mật khẩu sinh ngẫu nhiên, chỉ lưu local trong file bị gitignore. Có bản sao `.env` trước thay đổi cũng bị gitignore. Không ghi credential vào source, PR hoặc evidence.
+
+| Kiểm tra bằng credential mới trên Supabase dev | Kết quả |
+|---|---|
+| Runtime đăng nhập riêng, schema và Alembic head | PASS, đủ 9 bảng, `0001_initial` |
+| Runtime: toàn bộ policy quyền hiệu lực trên 10 bảng gồm Alembic | PASS, không thiếu hoặc dư quyền |
+| CLI `database.check --runtime-role` với URL mới | PASS, exit 0, PUBLIC USAGE false |
+| Runtime: tạo workspace/track/annotation, sửa và xóa annotation | PASS trong transaction rollback |
+| Runtime: duplicate track/frame | Bị từ chối, SQLSTATE 23505 |
+| Runtime: ghi metadata, xóa track vật lý, CREATE TABLE | Cả 3 bị từ chối, SQLSTATE 42501 |
+| Importer đăng nhập riêng, toàn bộ policy quyền trên 10 bảng | PASS, chỉ SELECT/INSERT trên scene/frame/camera |
+| Importer: nhập fixture 1 scene/1 frame/1 camera, chạy lại | Lượt đầu 1/1/1; lượt hai 0/0/0; rollback toàn bộ |
+| Importer: đọc track, UPDATE/DELETE metadata, CREATE TABLE | Cả 4 bị từ chối, SQLSTATE 42501 |
+| Kết nối quản trị xác minh sau rollback | Không còn dòng test nào trong cả 6 bảng liên quan; không có bảng test DDL |
+
+FND-02 hoàn tất trong phạm vi môi trường dev này: schema, hai role, quyền hiệu lực, transaction rollback và phân tách credential đã được kiểm chứng thực tế. Không suy rộng thành production readiness. Giữ API annotation fail-closed cho tới khi T02 cung cấp repository và transaction thực tế; TR-07/TR-10 end-to-end và toàn bộ MVP vẫn pending.
