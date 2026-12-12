@@ -1,7 +1,7 @@
 .PHONY: setup backend frontend test test-backend test-frontend build compose db-check migrate openapi
 setup:
-	cd backend && uv sync --extra dev
-	cd frontend && npm install
+	cd backend && uv sync --frozen --extra dev
+	cd frontend && npm ci
 backend:
 	cd backend && uv run uvicorn app.main:app --reload
 frontend:

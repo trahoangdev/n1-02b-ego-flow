@@ -31,15 +31,15 @@ Terminal 1:
 
 ```bash
 cd backend
-uv sync --extra dev
-uv run uvicorn app.main:app --reload
+uv sync --frozen --extra dev
+uv run --frozen uvicorn app.main:app --reload
 ```
 
 Terminal 2:
 
 ```bash
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 
@@ -80,7 +80,9 @@ npm run build
 
 E2E: chạy backend demo; trong frontend `npx playwright install chromium` và `npm run test:e2e`.
 
-Từ root `make openapi` sinh `contracts/openapi.json` và TS API types. Các type starter đang dùng viết tay, đối chiếu với OpenAPI; chuyển sang generated types khi hoàn thiện T01/T02. Lockfiles chưa có vì môi trường tạo starter không truy cập package registry; lần cài đầu thành công cần commit `backend/uv.lock` và `frontend/package-lock.json`, đổi CI sang frozen/npm ci và kiểm tra drift OpenAPI.
+Từ root `make openapi` sinh `contracts/openapi.json` và `frontend/src/shared/api/generated.ts`. Nếu không dùng Make, chạy `uv run --frozen python ../scripts/export_openapi.py` trong backend rồi `npm run generate:api` trong frontend. Commit cả hai file khi API thay đổi. Các response annotation chưa triển khai vẫn là contract dự kiến; không coi generated types là bằng chứng endpoint đã hoạt động.
+
+`backend/uv.lock` và `frontend/package-lock.json` đã được commit (FND-01/03). Dùng Python 3.12, Node 22, `uv sync --frozen --extra dev` và `npm ci` để tái lập dependencies. CI chạy test/build từ lockfile và kiểm tra drift OpenAPI/TS generated types. Chỉ cập nhật lockfile có chủ đích khi đổi dependencies; không sinh lại lock để bỏ qua lỗi cài đặt.
 
 ## Cấu trúc
 
