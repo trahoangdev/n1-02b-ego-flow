@@ -287,6 +287,116 @@
         }
       }
     },
+    "/api/v1/workspaces/{workspace_id}/warnings": {
+      "get": {
+        "tags": [
+          "qc"
+        ],
+        "summary": "List Warnings",
+        "operationId": "list_warnings_api_v1_workspaces__workspace_id__warnings_get",
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Workspace Id"
+            }
+          },
+          {
+            "name": "include_obsolete",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": true,
+              "title": "Include Obsolete"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/QcWarningOut"
+                  },
+                  "title": "Response List Warnings Api V1 Workspaces  Workspace Id  Warnings Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/warnings/{warning_id}": {
+      "patch": {
+        "tags": [
+          "qc"
+        ],
+        "summary": "Update Warning",
+        "operationId": "update_warning_api_v1_warnings__warning_id__patch",
+        "parameters": [
+          {
+            "name": "warning_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Warning Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WarningUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QcWarningOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/workspaces/{workspace_id}/tracks": {
       "get": {
         "tags": [
@@ -673,104 +783,6 @@
             }
           }
         ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "501": {
-            "description": "Planned; not implemented"
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/workspaces/{workspace_id}/warnings": {
-      "get": {
-        "tags": [
-          "planned-annotation-api"
-        ],
-        "summary": "Warnings",
-        "operationId": "warnings_api_v1_workspaces__workspace_id__warnings_get",
-        "parameters": [
-          {
-            "name": "workspace_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "title": "Workspace Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "501": {
-            "description": "Planned; not implemented"
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/warnings/{warning_id}": {
-      "patch": {
-        "tags": [
-          "planned-annotation-api"
-        ],
-        "summary": "Update Warning",
-        "operationId": "update_warning_api_v1_warnings__warning_id__patch",
-        "parameters": [
-          {
-            "name": "warning_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "title": "Warning Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/WarningUpdate"
-              }
-            }
-          }
-        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -1347,6 +1359,71 @@
           "rotation_wxyz"
         ],
         "title": "Pose"
+      },
+      "QcWarningOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "track_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Track Id"
+          },
+          "frame_id": {
+            "type": "string",
+            "title": "Frame Id"
+          },
+          "annotation_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Annotation Id"
+          },
+          "annotation_revision": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Annotation Revision"
+          },
+          "point_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Point Count"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "unread",
+              "acknowledged",
+              "resolved",
+              "obsolete"
+            ],
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "track_id",
+          "frame_id",
+          "annotation_revision",
+          "point_count",
+          "reason",
+          "status"
+        ],
+        "title": "QcWarningOut"
       },
       "Scene": {
         "properties": {
