@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="vi">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  />
+  <title>EgoFlow · Kiểm tra nội suy</title
+  ><link rel="stylesheet" href="style.css" />
+  <header>
+    <b>EgoFlow</b> <span>G05　/　scene-0916</span
+    ><button id="report" class="active">Kết quả</button
+    ><button id="lab">Gán nhãn 3D</button>
+  </header>
+  <main id="results">
+    <p class="tag">NUSCENES MINI　 /　 XE BUÝT　 /　 41 FRAME</p>
+    <h1>Nội suy khi xe vào cua</h1>
+    <p>
+      Chọn một phương án để xem sai số và kiểm tra từng cảnh báo LiDAR. A và B
+      là mô phỏng, chưa đo trực tiếp trên CVAT.
+    </p>
+    <nav>
+      <select id="plan" aria-label="Khoảng cách keyframe">
+        <option value="base">Mốc mỗi 10 frame</option>
+        <option value="extra">Mỗi 10 frame + F5, F8</option>
+        <option value="regular">Mốc mỗi 5 frame</option></select
+      ><span id="sample"></span>
+    </nav>
+    <div id="methods"></div>
+    <section>
+      <nav>
+        <h2>IoU nhìn từ trên</h2>
+        <span>◆ Mốc　 <em>● Cần xem</em></span>
+      </nav>
+      <div class="scroll"><div id="chart"></div></div>
+      <div id="detail"></div>
+    </section>
+    <section>
+      <nav>
+        <h2 id="qtitle"></h2>
+        <span>Xe buýt · chọn frame để xem</span>
+      </nav>
+      <div id="queue"></div>
+      <p>
+        Cảnh báo khi có dưới 10 điểm hoặc dưới 50% số điểm trung bình của hai
+        mốc kề. Đây là ngưỡng thử nghiệm. Khoảng cách và che khuất cũng làm giảm
+        số điểm.
+      </p>
+      <small
+        >Trạng thái xem lưu trên trình duyệt theo phương án, bộ mốc và frame.
+        Xác nhận đã xem không thay đổi box.</small
+      >
+    </section>
+    <details>
+      <summary>Cách đo và giới hạn</summary>
+      <p>
+        Phân tích ngoại tuyến trên một xe buýt. Mốc lấy từ nhãn chuẩn. Chỉ tính
+        trung bình trên các frame còn lại của từng bộ mốc. Khi đổi bộ mốc, số
+        frame đánh giá thay đổi. Không suy ra năng suất gán nhãn.
+      </p>
+      <p>
+        A nội suy trong từng hệ LiDAR. B, C, D đưa box về hệ global. A và B dùng
+        góc Euler theo cung ngắn. C và D dùng SLERP. D ước lượng vận tốc từ các
+        mốc đã cho, dùng sai phân một phía ở hai đầu. B và C trùng nhau trên
+        track chỉ xoay quanh trục đứng này.
+      </p>
+    </details>
+  </main>
+  <main id="editor" hidden>
+    <h1>Gán nhãn trên LiDAR</h1>
+    <p>
+      Mở thư mục <b>scene-0916</b> chứa manifest.json và samples. Trình duyệt
+      chỉ đọc dữ liệu trên máy. Không tải file lên máy chủ. Bản thử cho một
+      track xe buýt.
+    </p>
+    <input
+      id="folder"
+      type="file"
+      webkitdirectory
+      multiple
+      aria-label="Chọn thư mục scene-0916"
+    />
+    <p id="status" role="status"></p>
+    <div id="workspace" hidden>
+      <nav>
+        <select id="method" aria-label="Nội suy nháp">
+          <option value="C">Linear + SLERP</option>
+          <option value="D">Hermite + SLERP</option></select
+        ><button id="prev">←</button><strong id="label"></strong
+        ><button id="next">→</button><button id="top">Nhìn từ trên</button
+        ><button id="orbit">Phối cảnh</button
+        ><button id="focus">Đến box</button>
+      </nav>
+      <div class="views">
+        <div id="scene"></div>
+        <div>
+          <canvas id="back" width="800" height="450"></canvas
+          ><small
+            >Camera sau · giả định xe không đổi vị trí giữa hai lần lấy mẫu
+            LiDAR và camera.</small
+          >
+        </div>
+      </div>
+      <p>
+        Nhấp đúp vào đám điểm để đặt tâm box. Kéo để xoay, chuột phải để di
+        chuyển, cuộn để zoom. Tọa độ theo LiDAR, góc quanh trục đứng global.
+      </p>
+      <div id="fields"></div>
+      <nav>
+        <button id="set">Xác nhận mốc</button
+        ><button id="undo">Bỏ mốc hiện tại</button
+        ><button id="download">Tải nhãn nháp JSON</button>
+      </nav>
+      <p id="info"></p>
+      <div id="timeline"></div>
+      <p id="notice"></p>
+      <p>
+        Đặt ít nhất hai mốc để xem trước nội suy trong hệ global và QC. Mốc lưu
+        trên trình duyệt. Hãy tải JSON để giữ bản sao. Chuyển frame sẽ bỏ chỉnh
+        sửa chưa xác nhận.
+      </p>
+    </div>
+  </main>
+  <script type="module" src="app.js"></script>
+</html>
