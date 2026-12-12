@@ -41,10 +41,18 @@ GRANT SELECT, INSERT, UPDATE ON egoflow.qc_warnings, egoflow.benchmark_runs TO e
 GRANT SELECT, INSERT ON egoflow.benchmark_events TO egoflow_app;
 ```
 
-Metadata import uses separate authorized role; adapt grants if T02/T07 needs additional operations. Do not grant all tables to anon/authenticated. Revisit grants on every new migration. Runtime direct DB connection does not automatically carry user Auth JWT; if adding Supabase Auth, verify token server-side and enforce workspace membership on every request. Starter annotation routes fail closed; local read-only dataset API has no auth, do not public deploy. Auth/Storage/Realtime/Edge Functions not required for MVP. Rotating credentials: update secret environment, restart pool, verify connectivity; never log URL or query sensitive params.
+Metadata import uses a separate provisioned LOGIN role. Grant it access as the migration owner after Alembic finishes, and use that role's connection string as `DATABASE_URL` in the import process.
+
+```sql
+GRANT USAGE ON SCHEMA egoflow TO egoflow_metadata_import;
+GRANT SELECT, INSERT ON egoflow.scenes, egoflow.frames, egoflow.camera_samples
+    TO egoflow_metadata_import;
+```
+
+Keep privileges explicit per role. Revisit grants on every new migration. Runtime direct DB connection does not automatically carry user Auth JWT; if adding Supabase Auth, verify token server-side and enforce workspace membership on every request. Starter annotation routes fail closed; local read-only dataset API has no auth, do not public deploy. Auth/Storage/Realtime/Edge Functions not required for MVP. Rotating credentials: update secret environment, restart pool, verify connectivity; never log URL or query sensitive params.
 
 ## 4. Troubleshooting
 
-Connection failed: confirm exact Connect string, password encoding, network IPv4/IPv6, correct session pooler username, port and TLS. Migration failed at alembic_version: bootstrap private schema and owner first. No app records after migrate: loader/import and repository writes are not implemented; demo reads files, not DB. DB readiness is not the health route. Team must assign migration owner and separate workspaces for annotators.
+Connection failed: confirm exact Connect string, password encoding, network IPv4/IPv6, correct session pooler username, port and TLS. Migration failed at alembic_version: bootstrap private schema and owner first. To seed scene/frame/camera records after migration, use the authorized import role and the [metadata import command](camera-validation.md#chép-metadata-vào-postgresql). The dataset API continues to read files. DB readiness is not the health route. Team must assign migration owner and separate workspaces for annotators.
 
 Reference: [Supabase connection docs](https://supabase.com/docs/guides/database/connecting-to-postgres), [pooling limits](https://supabase.com/docs/guides/database/connecting-to-postgres/pooling-and-limits).

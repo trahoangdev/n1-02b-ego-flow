@@ -22,7 +22,7 @@ Transform both center and orientation: R_box_A = R_A_from_B @ R_box_B; size unch
 
 ## Projection (T04P)
 
-Construct 8 corners local ± L/2,W/2,H/2 then rotate and translate into global. For each camera use its own tC pose + extrinsic. Clip each of 12 edges in camera space against z >= near_m (starter reference default 1e-3 m), then K multiplication and divide by depth; clip 2D segment to [0,width-1] × [0,height-1]. Never divide points behind camera. If no visible edge, no overlay. Missing/inconsistent metadata => unavailable. Projection reference starter only projects valid points, full segment clipping not yet implemented.
+Construct 8 corners local ± L/2,W/2,H/2 then rotate and translate into global. For each camera use its own tC pose + extrinsic. Clip each of 12 edges in camera space against z >= near_m (default 1e-3 m), then K multiplication and divide by depth; clip 2D segment to [0,width-1] × [0,height-1]. Never divide points behind camera. If no visible edge, no overlay. Missing/inconsistent metadata => unavailable. Python and TypeScript run the shared cases in `fixtures/camera_projection.json`.
 
 Pixel coordinates refer to original image, top-left origin; apply same resize/letterbox/pan/zoom affine transform to image and overlay. Device pixel ratio affects canvas backing resolution, not geometry. Annotation edit at tL assumes same global pose at tC; report delta time; no claim perfect alignment for fast moving objects.
 
