@@ -12,10 +12,10 @@ This is a repository foundation, not the completed EgoFlow MVP. No real Supabase
 |---|---|
 | Backend demo API | Tested with FastAPI TestClient; 13 synthetic frames, 5,000 points/frame, six camera slots (no RGB data in demo). |
 | nuScenes reader | Tested using constructed metadata fixture, distinct camera pose/timestamp, binary XYZI conversion, missing camera entries; not run on real nuScenes or checked against devkit. |
-| Geometry | Pure reference transform, interpolation, extrapolation, bounded frame plan, preview source, rotated point count, point projection; no track service or end-to-end mutation. |
+| Geometry | Pure reference transform, interpolation, extrapolation, bounded frame plan, preview source, rotated point count, point projection. T05 adds a pure per-track propagation engine and an isolated in-memory operator fixture; PostgreSQL persistence remains T02. |
 | Database | SQLAlchemy metadata, 9 tables, initial frozen Alembic revision, private schema bootstrap; generated offline SQL successfully, live PostgreSQL constraints/migration/role privileges not tested. |
 | Frontend | Source scaffold: read-only perspective workspace, scene/frame navigation, camera panels; no editor, orthos or annotation state yet. TS syntax/transpile checked only. |
-| Annotation API | URL/request scaffold; intentionally returns 501 until T02/T04/T05/T06/T07. No writes. |
+| Annotation API | T04 all-track frame view returns existing labels, bounded generated labels and read-only Preview; T05 keyframe add/edit/remove and end-frame reduction run through the API when an `AnnotationStore` is injected. Default demo remains read-only and write routes stay 501 until T02 persistence/transaction is connected. T06/T07 still 501. |
 | Docs/contracts | Proposal, AGENTS, architecture, API, DB/Supabase, conventions, acceptance, backlog, benchmark, ADRs, OpenAPI and analytic fixtures. |
 | Deployment | Dockerfiles/Compose/Nginx and CI config; not built/executed here. |
 

@@ -460,7 +460,9 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/PropagationResult"
+                }
               }
             }
           },
@@ -520,7 +522,9 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/PropagationResult"
+                }
               }
             }
           },
@@ -574,7 +578,9 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/PropagationResult"
+                }
               }
             }
           },
@@ -678,7 +684,29 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/components/schemas/FrameAnnotation"
+                      },
+                      {
+                        "$ref": "#/components/schemas/Preview"
+                      }
+                    ],
+                    "discriminator": {
+                      "propertyName": "source",
+                      "mapping": {
+                        "keyframe": "#/components/schemas/FrameAnnotation",
+                        "interpolated": "#/components/schemas/FrameAnnotation",
+                        "extrapolated": "#/components/schemas/FrameAnnotation",
+                        "preview": "#/components/schemas/Preview"
+                      }
+                    }
+                  },
+                  "title": "Response Frame Annotations Api V1 Workspaces  Workspace Id  Frames  Frame Id  Annotations Get"
+                }
               }
             }
           },
@@ -1186,6 +1214,80 @@
         ],
         "title": "Cuboid"
       },
+      "FrameAnnotation": {
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "track_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Track Id"
+          },
+          "frame_id": {
+            "type": "string",
+            "title": "Frame Id"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "keyframe",
+              "interpolated",
+              "extrapolated"
+            ],
+            "title": "Source"
+          },
+          "cuboid": {
+            "$ref": "#/components/schemas/Cuboid"
+          },
+          "review_status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "accepted",
+              "rejected"
+            ],
+            "title": "Review Status",
+            "default": "pending"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Revision",
+            "default": 1
+          },
+          "source_frame_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Frame Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "track_id",
+          "frame_id",
+          "source",
+          "cuboid"
+        ],
+        "title": "FrameAnnotation",
+        "description": "Persisted/generated annotation returned for a frame (never a Preview)."
+      },
       "FrameDetail": {
         "properties": {
           "id": {
@@ -1347,6 +1449,167 @@
           "rotation_wxyz"
         ],
         "title": "Pose"
+      },
+      "Preview": {
+        "properties": {
+          "track_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Track Id"
+          },
+          "target_frame_id": {
+            "type": "string",
+            "title": "Target Frame Id"
+          },
+          "source_frame_id": {
+            "type": "string",
+            "title": "Source Frame Id"
+          },
+          "source": {
+            "type": "string",
+            "const": "preview",
+            "title": "Source",
+            "default": "preview"
+          },
+          "cuboid": {
+            "$ref": "#/components/schemas/Cuboid"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "track_id",
+          "target_frame_id",
+          "source_frame_id",
+          "cuboid"
+        ],
+        "title": "Preview",
+        "description": "Transient, non-persistable Preview for an eligible track."
+      },
+      "PropagationChange": {
+        "properties": {
+          "track_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Track Id"
+          },
+          "frame_id": {
+            "type": "string",
+            "title": "Frame Id"
+          },
+          "frame_index": {
+            "type": "integer",
+            "title": "Frame Index"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "keyframe",
+              "interpolated",
+              "extrapolated",
+              "retracted"
+            ],
+            "title": "Source"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "created",
+              "updated",
+              "replaced",
+              "retracted",
+              "unchanged"
+            ],
+            "title": "Action"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "track_id",
+          "frame_id",
+          "frame_index",
+          "source",
+          "action"
+        ],
+        "title": "PropagationChange",
+        "description": "One frame touched by a T05 bounded recompute."
+      },
+      "PropagationResult": {
+        "properties": {
+          "track_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Track Id"
+          },
+          "frame_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frame Id"
+          },
+          "track_revision": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Track Revision"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "created",
+              "updated",
+              "deleted",
+              "unchanged"
+            ],
+            "title": "Action"
+          },
+          "changed": {
+            "items": {
+              "$ref": "#/components/schemas/PropagationChange"
+            },
+            "type": "array",
+            "title": "Changed"
+          },
+          "retracted": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Retracted"
+          },
+          "qc_obsoleted": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Qc Obsoleted",
+            "default": 0
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "track_id",
+          "track_revision",
+          "action"
+        ],
+        "title": "PropagationResult",
+        "description": "Response for keyframe/track mutations; mirrors the T02 contract sketch."
       },
       "Scene": {
         "properties": {
