@@ -1,5 +1,7 @@
 # Implementation status — Starter v0.1.0
 
+> Báo cáo starter dưới đây là lịch sử tại thời điểm khởi tạo. Kết quả FND-01/03 sau tích hợp `dev` có T03 nằm tại [foundation validation](validation/fnd-01-03.md); không dùng các số liệu và mô tả frontend starter dưới đây làm trạng thái hiện tại.
+
 This is a repository foundation, not the completed EgoFlow MVP. No real Supabase project or existing repository was supplied. No data or credentials were connected, no migration was applied, no GitHub repository created or push performed. The source proposal is preserved byte-for-byte. The two referenced image files are not available in the supplied Markdown attachment.
 
 ## Implemented in starter
